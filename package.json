@@ -1,0 +1,100 @@
+{
+  "name": "@omnifla/verity",
+  "version": "0.0.1",
+  "description": "Detect AI-generated text, images, audio and video",
+  "keywords": [
+    "ai-detection",
+    "synthid",
+    "c2pa",
+    "watermark",
+    "ai-generated",
+    "deepfake"
+  ],
+  "license": "MIT",
+  "author": "omnifla",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/omnifla/verity.git"
+  },
+  "bugs": {
+    "url": "https://github.com/omnifla/verity/issues"
+  },
+  "homepage": "https://github.com/omnifla/verity#readme",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./text": {
+      "import": {
+        "types": "./dist/text.d.ts",
+        "default": "./dist/text.js"
+      },
+      "require": {
+        "types": "./dist/text.d.cts",
+        "default": "./dist/text.cjs"
+      }
+    },
+    "./image": {
+      "import": {
+        "types": "./dist/image.d.ts",
+        "default": "./dist/image.js"
+      },
+      "require": {
+        "types": "./dist/image.d.cts",
+        "default": "./dist/image.cjs"
+      }
+    },
+    "./audio": {
+      "import": {
+        "types": "./dist/audio.d.ts",
+        "default": "./dist/audio.js"
+      },
+      "require": {
+        "types": "./dist/audio.d.cts",
+        "default": "./dist/audio.cjs"
+      }
+    },
+    "./video": {
+      "import": {
+        "types": "./dist/video.d.ts",
+        "default": "./dist/video.js"
+      },
+      "require": {
+        "types": "./dist/video.d.cts",
+        "default": "./dist/video.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build --silent && node --test",
+    "prepublishOnly": "npm test && npm run typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsup": "^8.3.0",
+    "typescript": "^5.6.0"
+  }
+}

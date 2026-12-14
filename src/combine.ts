@@ -8,5 +8,7 @@ export function combine(kind: Kind | "unknown", signals: Signal[]): Result {
   const total = weighted.reduce((sum, s) => sum + s.weight, 0)
   const raw = weighted.reduce((sum, s) => sum + s.score * s.weight, 0) / total
   const confidence = Math.round(raw * 1000) / 1000
+  // an unvalidated heuristic alone can move the score, but never decides the verdict
+  if (!weighted.some((s) => s.validated)) return { kind, verdict: "unknown", confidence, signals }
   return { kind, verdict: confidence >= 0.5 ? "ai" : "human", confidence, signals }
 }

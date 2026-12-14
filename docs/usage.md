@@ -1,0 +1,58 @@
+# Usage
+
+## Input and result
+
+`verity.detect(input)` takes:
+
+- a **string**, treated as text
+- a **`Uint8Array`**, treated as an image, audio or video file (the type is sniffed from its first bytes)
+- a **`URL`** (`file:`, `http:` or `https:`), which is loaded first
+
+`verity.detectFile(path)` reads a file from disk.
+
+```ts
+{
+  kind: "text" | "image" | "audio" | "video" | "unknown",
+  verdict: "ai" | "human" | "unknown",
+  confidence: number, // 0 to 1, a score where higher leans AI. Not a calibrated probability
+  signals: [{ detector, kind, score, weight, evidence }],
+}
+```
+
+The verdict is `"ai"` or `"human"` (split at a confidence of 0.5) only when at least one detector that was checked against real data is among the signals: the metadata label, the SynthID watermark and the image classifier. The text heuristic alone never decides, so its result is `"unknown"` with a confidence you can look at. It is also `"unknown"` when nothing was found, including files verity doesn't recognise.
+
+## Metadata labels
+
+Formats: PNG, JPEG, GIF, WebP, WAV, FLAC, Ogg, MP3, M4A, MP4/MOV, AVI, MKV/WebM.
+
+In PNG and JPEG a label only counts in the XMP `DigitalSourceType` field or the C2PA manifest. Other formats are searched as raw bytes. A file whose label was never added, or was stripped, gives `"unknown"`.
+
+## SynthID text watermark
+
+SynthID works on tokens, so pass the tokenizer of the model you think wrote the text:
+
+```ts
+await verity.detect(text, {
+  synthid: {
+    tokenize: (text) => myTokenizer.encode(text), // returns number[]
+    // config: { ... }  // optional SynthIDConfig, defaults to the public demo keys
+  },
+})
+```
+
+A found watermark adds a `synthid-text` signal that outweighs everything else. A watermark made with different keys or a different tokenizer won't be found.
+
+## Use one detector
+
+Each detector can be imported alone. They return signals, not a full result.
+
+```ts
+import { detectText, detectSynthid } from "@omnifla/verity/text"
+import { detectImage } from "@omnifla/verity/image"
+import { detectAudio } from "@omnifla/verity/audio"
+import { detectVideo } from "@omnifla/verity/video"
+```
+
+## Image classifier
+
+See [image-model.md](image-model.md).

@@ -1,7 +1,7 @@
 import { combine } from "./combine";
 import { sniff } from "./sniff";
 import { detectText, detectSynthid, type SynthIDConfig } from "./text";
-import { detectImage } from "./image";
+import { detectImage, detectImageModel, type ImageModel, type ImageModelOptions } from "./image";
 import { detectAudio } from "./audio";
 import { detectVideo } from "./video";
 import type { Input, Result } from "./types";
@@ -11,6 +11,8 @@ export interface DetectOptions {
     tokenize: (text: string) => number[] | Promise<number[]>;
     config?: SynthIDConfig;
   };
+  /** Run an ONNX classifier on images. `true` uses the default model. Downloads it on first use. */
+  image?: ImageModelOptions & { model: ImageModel | string | true };
 }
 
 async function load(url: URL): Promise<Uint8Array> {
@@ -41,7 +43,14 @@ export async function detect(
   const bytes = input instanceof URL ? await load(input) : input;
   const kind = sniff(bytes);
 
-  if (kind === "image") return combine(kind, detectImage(bytes));
+  if (kind === "image") {
+    const signals = detectImage(bytes);
+    if (options.image) {
+      const { model, ...rest } = options.image;
+      signals.push(...(await detectImageModel(bytes, model === true ? undefined : model, rest)));
+    }
+    return combine(kind, signals);
+  }
   if (kind === "audio") return combine(kind, detectAudio(bytes));
   if (kind === "video") return combine(kind, detectVideo(bytes));
   return combine("unknown", []);

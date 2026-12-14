@@ -163,6 +163,7 @@ export function detectSynthid(
       kind: "text",
       score: 1 / (1 + Math.exp(-(z - 3))),
       weight: 10,
+      validated: true,
       evidence: `SynthID mean g-value ${meanG.toFixed(3)} over ${positions} tokens (z=${z.toFixed(1)})`,
     },
   ];

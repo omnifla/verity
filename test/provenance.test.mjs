@@ -1,0 +1,100 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { detectImage } from "../dist/image.js"
+
+const A = (s) => Buffer.from(s, "latin1")
+const URI = "http://cv.iptc.org/newscodes/digitalsourcetype/"
+
+function png(...chunks) {
+  const out = [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])]
+  for (const [type, data] of [...chunks, ["IEND", ""]]) {
+    const body = A(data)
+    const len = Buffer.alloc(4)
+    len.writeUInt32BE(body.length)
+    out.push(len, A(type), body, Buffer.alloc(4)) // CRC is not checked
+  }
+  return new Uint8Array(Buffer.concat(out))
+}
+
+function jpeg(...segments) {
+  const out = [Buffer.from([0xff, 0xd8])]
+  for (const [marker, data] of segments) {
+    const body = A(data)
+    const len = Buffer.alloc(2)
+    len.writeUInt16BE(body.length + 2)
+    out.push(Buffer.from([0xff, marker]), len, body)
+  }
+  out.push(Buffer.from([0xff, 0xda, 0x00, 0x02]), A("scan data " + URI + "trainedAlgorithmicMedia"), Buffer.from([0xff, 0xd9]))
+  return new Uint8Array(Buffer.concat(out))
+}
+
+const itxt = (xmp, flag = "\0") => ["iTXt", `XML:com.adobe.xmp\0${flag}\0\0\0${xmp}`]
+const xmpAttr = (v) => `<x:xmpmeta><rdf:RDF><rdf:Description Iptc4xmpExt:DigitalSourceType="${v}"/></rdf:RDF></x:xmpmeta>`
+const xmpElem = (v) => `<rdf:Description><Iptc4xmpExt:DigitalSourceType>${v}</Iptc4xmpExt:DigitalSourceType></rdf:Description>`
+const xmpRes = (v) => `<rdf:Description><Iptc4xmpExt:DigitalSourceType rdf:resource="${v}"/></rdf:Description>`
+const cbor = (value) => {
+  const head = value.length < 24 ? String.fromCharCode(0x60 + value.length) : "\x78" + String.fromCharCode(value.length)
+  return "\x71digitalSourceType" + head + value
+}
+const manifest = (value) => `\0\0\0\x20jumbc2pa\0\0\0\x20jumdc2ma${value ? cbor(value) : ""}`
+const XMP_NS = "http://ns.adobe.com/xap/1.0/\0"
+const jumbf = (m) => "JP\0\x01\0\0\0\x01" + m
+
+const one = (bytes) => detectImage(bytes)
+
+test("PNG: XMP DigitalSourceType in attribute, element and resource form", () => {
+  for (const x of [xmpAttr(URI + "trainedAlgorithmicMedia"), xmpElem(URI + "trainedAlgorithmicMedia"), xmpRes(URI + "trainedAlgorithmicMedia")]) {
+    const [s] = one(png(["IHDR", "x"], itxt(x), ["IDAT", "y"]))
+    assert.equal(s.score, 0.98)
+    assert.equal(s.validated, true)
+    assert.match(s.evidence, /in XMP/)
+  }
+})
+
+test("PNG: C2PA manifest value, long URI and short bare form", () => {
+  assert.equal(one(png(["caBX", manifest(URI + "compositeWithTrainedAlgorithmicMedia")]))[0].score, 0.9)
+  const [s] = one(png(["caBX", manifest("algorithmicMedia")]))
+  assert.equal(s.score, 0.9)
+  assert.match(s.evidence, /C2PA manifest/)
+})
+
+test("PNG: a manifest without an AI source type is a weightless signal", () => {
+  const [s] = one(png(["caBX", manifest(URI + "digitalCapture")]))
+  assert.equal(s.weight, 0)
+})
+
+test("PNG: the marker outside its field does not count", () => {
+  const m = URI + "trainedAlgorithmicMedia"
+  assert.deepEqual(one(png(["tEXt", `Comment\0${m}`])), [])
+  assert.deepEqual(one(png(["IDAT", m])), [])
+  assert.deepEqual(one(png(itxt(`<dc:description>mentions ${m} in prose</dc:description>`))), [])
+  assert.deepEqual(one(png(itxt(xmpAttr(m), "\x01"))), []) // compressed XMP is skipped
+  assert.deepEqual(one(png(itxt(xmpAttr("notAlgorithmicMediaAtAll")))), [])
+})
+
+test("PNG: a truncated file does not throw", () => {
+  const full = png(itxt(xmpAttr(URI + "trainedAlgorithmicMedia")))
+  assert.doesNotThrow(() => one(full.subarray(0, full.length - 30)))
+  assert.doesNotThrow(() => one(full.subarray(0, 12)))
+})
+
+test("JPEG: XMP in APP1 and the manifest in APP11", () => {
+  const m = URI + "trainedAlgorithmicMedia"
+  assert.equal(one(jpeg([0xe1, XMP_NS + xmpAttr(m)]))[0].score, 0.98)
+  assert.equal(one(jpeg([0xe1, XMP_NS + xmpElem(m)]))[0].score, 0.98)
+  const [s] = one(jpeg([0xeb, jumbf(manifest(m))]))
+  assert.equal(s.score, 0.98)
+  assert.match(s.evidence, /C2PA manifest/)
+})
+
+test("JPEG: the marker outside its field, or after the scan, does not count", () => {
+  const m = URI + "trainedAlgorithmicMedia"
+  assert.deepEqual(one(jpeg([0xfe, m])), []) // COM segment, and the scan data holds it too
+  assert.deepEqual(one(jpeg([0xe1, "Exif\0\0" + m])), [])
+  assert.deepEqual(one(jpeg([0xe1, xmpAttr(m)])), []) // APP1 without the XMP namespace header
+})
+
+test("other formats still use the byte scan", () => {
+  const [s] = one(new Uint8Array(A("GIF89a....Iptc4xmpExt:DigitalSourceType " + URI + "trainedAlgorithmicMedia")))
+  assert.equal(s.score, 0.98)
+})

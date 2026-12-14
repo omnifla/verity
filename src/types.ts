@@ -6,6 +6,8 @@ export interface Signal {
   score: number
   weight: number
   evidence: string
+  /** Set only when this detector's scores were measured to mean what the verdict says, in both directions. */
+  validated?: boolean
 }
 
 export interface Result {

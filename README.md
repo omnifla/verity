@@ -6,102 +6,48 @@
 
 <p align="center">Check whether text, images, audio or video were made by AI.</p>
 
-## Install
+---
+
+## Quick start
 
 ```sh
 npm install @omnifla/verity
 ```
 
-Needs Node 18 or newer. Also works in Bun.
-
-## Use
-
 ```ts
 import verity from "@omnifla/verity"
 
-const result = await verity.detect(input)
+const result = await verity.detectFile("./photo.png")
 
-console.log(result.verdict)    // "ai", "human" or "unknown"
-console.log(result.confidence) // 0 to 1, how likely it is AI-generated
+result.verdict    // "ai", "human" or "unknown"
+result.confidence // 0 to 1, higher leans AI
 ```
 
-`input` can be:
+Pass a string (text), a `Uint8Array` (an image, audio or video file) or a `URL` to `verity.detect()` instead. Needs Node 18 or newer. Also works in Bun.
 
-- a **string**, treated as text
-- a **`Uint8Array`**, treated as an image, audio or video file (the type is worked out from the file's first bytes)
-- a **`URL`** (`file:`, `http:` or `https:`), which is loaded and then checked
-
-To check a file on disk, use `verity.detectFile("./photo.png")`.
-
-## What you get back
-
-```ts
-{
-  kind: "text" | "image" | "audio" | "video" | "unknown",
-  verdict: "ai" | "human" | "unknown",
-  confidence: number, // 0 to 1
-  signals: [          // what each detector found
-    { detector, kind, score, weight, evidence }
-  ]
-}
-```
-
-The verdict is `"ai"` when `confidence` is 0.5 or higher. It is `"unknown"` (confidence `0`) when nothing useful was found, including files verity doesn't recognise.
+---
 
 ## How it works
 
-verity is deliberately simple. It does not run an AI model.
+verity looks for evidence and combines it. Each detector adds a signal, and `result.signals` shows what each one found.
 
-| Type | What it checks | Formats |
-| --- | --- | --- |
-| Image, audio, video | Looks for AI labels in the file's metadata: the C2PA / IPTC "digital source type" markers that some AI tools add (such as `trainedAlgorithmicMedia`). | PNG, JPEG, GIF, WebP · WAV, FLAC, Ogg, MP3, M4A · MP4/MOV, AVI, MKV/WebM |
-| Text | A weak guess from how much sentence length varies. Needs at least 300 characters and 5 sentences, otherwise it says nothing. | Plain strings |
-| Text (optional) | A [SynthID-Text](https://github.com/google-deepmind/synthid-text) watermark check. Strong evidence, but you have to opt in (see below). | Plain strings |
+| Type | What it checks |
+| --- | --- |
+| Image, audio, video | AI labels in the file's metadata (C2PA / IPTC "digital source type"). Stripped or missing labels give `"unknown"`. |
+| Text | A weak hint from sentence-length variation. It never decides the verdict on its own. |
+| Image, opt-in | A small ONNX classifier that looks at the pixels. [Details and accuracy](https://github.com/omnifla/verity/blob/main/docs/image-model.md). |
+| Text, opt-in | A [SynthID-Text](https://github.com/google-deepmind/synthid-text) watermark check. [Details](https://github.com/omnifla/verity/blob/main/docs/usage.md#synthid-text-watermark). |
 
-What that means in practice:
+`"unknown"` is a normal answer. verity never calls something `"human"` unless a detector that was tested on real data said so, and a result alone isn't proof of anything. More in [docs/usage.md](https://github.com/omnifla/verity/blob/main/docs/usage.md).
 
-- If a file carries an AI label, verity will catch it. If the label was never added, or was stripped, verity returns `"unknown"`. It never says `"human"` for media.
-- The sentence-length check is a rough hint, not proof. Its score stays between 0.2 and 0.8, and it counts for very little next to a real signal.
-- Don't use a result alone to accuse someone of anything.
-
-## Check for a SynthID text watermark
-
-SynthID works on tokens, not raw text, so you pass in the tokenizer of the model you think wrote it:
-
-```ts
-const result = await verity.detect(text, {
-  synthid: {
-    tokenize: (text) => myTokenizer.encode(text), // returns number[]
-    // config: { ... }  // optional, defaults to the public demo keys
-  },
-})
-```
-
-If the watermark is found, it adds a `synthid-text` signal that outweighs everything else. If it isn't found, nothing is added.
-
-The default `config` is the open-source demo setup. A watermark made with different keys, or a different tokenizer, will not be detected. Pass your own `SynthIDConfig` to match.
-
-## Use one detector
-
-Each detector can be imported on its own. They return a list of signals, not a full result.
-
-```ts
-import { detectText, detectSynthid } from "@omnifla/verity/text"
-import { detectImage } from "@omnifla/verity/image"
-import { detectAudio } from "@omnifla/verity/audio"
-import { detectVideo } from "@omnifla/verity/video"
-```
-
-`@omnifla/verity/text` also exports `scoreSynthid` and `synthidDemoConfig` for lower-level use.
-
-## Develop
-
-```sh
-npm run build      # bundle to dist/
-npm run typecheck
-npm test           # builds, then runs the tests in test/
-```
+---
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/omnifla/verity/blob/main/LICENSE).
+
+---
+
+## Contributing
+
+Bug reports, fixes and new detectors are welcome. Read [CONTRIBUTING.md](https://github.com/omnifla/verity/blob/main/CONTRIBUTING.md) first.

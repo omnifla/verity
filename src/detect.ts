@@ -2,6 +2,7 @@ import { combine } from "./combine";
 import { sniff } from "./sniff";
 import { detectText, detectSynthid, type SynthIDConfig } from "./text";
 import { detectImage, detectImageModel, type ImageModel, type ImageModelOptions } from "./image";
+import { download } from "./image/model";
 import { detectAudio } from "./audio";
 import { detectVideo } from "./video";
 import type { Input, Result } from "./types";
@@ -13,7 +14,13 @@ export interface DetectOptions {
   };
   /** Run an ONNX classifier on images. `true` uses the default model. Downloads it on first use. */
   image?: ImageModelOptions & { model: ImageModel | string | true };
+  /** Let `detect()` load `URL` inputs. Off by default: an untrusted URL can reach your internal network or local files. */
+  allowUrls?: boolean;
 }
+
+// shortcut: fixed limits for http(s) input, make them options if someone needs bigger or slower downloads.
+const MAX_URL_BYTES = 256 * 1024 * 1024;
+const URL_TIMEOUT_MS = 60_000;
 
 async function load(url: URL): Promise<Uint8Array> {
   if (url.protocol === "file:") {
@@ -21,10 +28,7 @@ async function load(url: URL): Promise<Uint8Array> {
     const { fileURLToPath } = await import("node:url");
     return new Uint8Array(await readFile(fileURLToPath(url)));
   }
-  const res = await fetch(url);
-  if (!res.ok)
-    throw new Error(`verity: failed to fetch ${url.href} (${res.status})`);
-  return new Uint8Array(await res.arrayBuffer());
+  return download(url.href, MAX_URL_BYTES, URL_TIMEOUT_MS);
 }
 
 export async function detect(
@@ -40,6 +44,10 @@ export async function detect(
     return combine("text", signals);
   }
 
+  if (input instanceof URL && !options.allowUrls)
+    throw new Error(
+      "verity: URL input is off by default. Pass the bytes instead, or { allowUrls: true } if you trust the URL",
+    );
   const bytes = input instanceof URL ? await load(input) : input;
   const kind = sniff(bytes);
 

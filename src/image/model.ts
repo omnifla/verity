@@ -105,7 +105,7 @@ async function loadConfig(id: string): Promise<ImageModel> {
 const MAX_MODEL_BYTES = 1 << 30;
 
 /** Downloads into memory, giving up past `maxBytes` or `timeoutMs` (which covers reading the body too). */
-async function download(
+export async function download(
   url: string,
   maxBytes: number,
   timeoutMs: number,
@@ -123,7 +123,7 @@ async function download(
   }
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+  for await (const chunk of (res.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
     total += chunk.length;
     if (total > maxBytes) throw tooBig();
     chunks.push(chunk);

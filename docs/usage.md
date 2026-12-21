@@ -6,7 +6,7 @@
 
 - a **string**, treated as text
 - a **`Uint8Array`**, treated as an image, audio or video file (the type is sniffed from its first bytes)
-- a **`URL`** (`file:`, `http:` or `https:`), which is loaded first
+- a **`URL`**, only with `allowUrls: true` (see [URL input](#url-input))
 
 `verity.detectFile(path)` reads a file from disk.
 
@@ -20,6 +20,19 @@
 ```
 
 The verdict is `"ai"` or `"human"` (split at a confidence of 0.5) only when at least one detector that was checked against real data is among the signals: the metadata label, the SynthID watermark and the image classifier. The text heuristic alone never decides, so its result is `"unknown"` with a confidence you can look at. It is also `"unknown"` when nothing was found, including files verity doesn't recognise.
+
+## URL input
+
+`detect()` rejects a `URL` unless you allow it:
+
+```ts
+await verity.detect(new URL("https://example.com/photo.png"), { allowUrls: true })
+// or for every call: const v = verity.new({ allowUrls: true })
+```
+
+Only do this with URLs you trust. An allowed URL can point at your internal network (also through a redirect), and a `file:` URL reads any file your process can. For URLs from your users, fetch the bytes under your own network rules and pass those to `detect()`.
+
+`http:` and `https:` downloads stop after 60 seconds or 256 MiB.
 
 ## Metadata labels
 

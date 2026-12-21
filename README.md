@@ -23,7 +23,7 @@ result.verdict    // "ai", "human" or "unknown"
 result.confidence // 0 to 1, higher leans AI
 ```
 
-Pass a string (text), a `Uint8Array` (an image, audio or video file) or a `URL` to `verity.detect()` instead. Needs Node 18 or newer. Also works in Bun.
+Pass a string (text) or a `Uint8Array` (an image, audio or video file) to `verity.detect()` instead. A `URL` works too if you [turn it on](https://github.com/omnifla/verity/blob/main/docs/usage.md#url-input). Needs Node 18 or newer. Also works in Bun.
 
 ---
 

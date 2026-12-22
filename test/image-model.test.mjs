@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import verity from "../dist/index.js"
-import { fetchModel, resolveModel, defaultImageModel } from "../dist/image.js"
+import { detectImageModel, fetchModel, resolveModel, defaultImageModel } from "../dist/image.js"
 
 const body = Buffer.from("not really onnx")
 let hits = 0
@@ -100,6 +100,38 @@ test("model configs with unusable numbers are rejected", async () => {
     await assert.rejects(resolveModel({ ...defaultImageModel, ...bad }), /invalid image model/, JSON.stringify(bad))
   }
   assert.equal(await resolveModel(defaultImageModel), defaultImageModel)
+})
+
+const runtimes = await Promise.all([import("sharp"), import("onnxruntime-node")]).catch(() => null)
+
+test("a very thin image is not scaled up into a huge one", { skip: !runtimes && "needs sharp and onnxruntime-node" }, async () => {
+  // Smallest runnable ONNX model, as raw protobuf: y = ReduceMean(x), x is float [1,3,4,4].
+  const f = (n, v) => (typeof v === "number" ? [n << 3, v] : [(n << 3) | 2, v.length, ...Buffer.from(v)])
+  const value = (name, dims) => [...f(1, name), ...f(2, f(1, [...f(1, 1), ...f(2, dims.flatMap((d) => f(1, f(1, d))))]))]
+  const node = [...f(1, "x"), ...f(2, "y"), ...f(4, "ReduceMean")]
+  const graph = [...f(1, node), ...f(2, "g"), ...f(11, value("x", [1, 3, 4, 4])), ...f(12, value("y", [1, 1, 1, 1]))]
+  const onnx = Buffer.from([...f(1, 7), ...f(7, graph), ...f(8, f(2, 13))])
+
+  const host = createServer((_, res) => res.end(onnx))
+  await new Promise((r) => host.listen(0, r))
+  try {
+    const tiny = { ...defaultImageModel, name: "tiny", url: `http://127.0.0.1:${host.address().port}/m.onnx`, sha256: undefined, size: 4, resize: 440 }
+    const sharp = runtimes[0].default
+    const png = (width, height) => sharp({ create: { width, height, channels: 3, background: "#777" } }).png().toBuffer()
+    const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+    await detectImageModel(await png(8, 8), tiny, { cacheDir }) // load the runtimes before measuring
+    // EXIF orientation 6 swaps width and height, so the crop must use the rotated size
+    const rotated = await sharp(await png(2000, 3)).jpeg().withMetadata({ orientation: 6 }).toBuffer()
+    const cases = { "2000x1": await png(2000, 1), "1x2000": await png(1, 2000), "100000x1": await png(100000, 1), "1x100000": await png(1, 100000), rotated }
+    for (const [name, bytes] of Object.entries(cases)) {
+      const before = process.resourceUsage().maxRSS // KiB
+      const [signal] = await detectImageModel(bytes, tiny, { cacheDir })
+      assert.ok(signal.score >= 0 && signal.score <= 1)
+      assert.ok(process.resourceUsage().maxRSS - before < 256 * 1024, `${name} used over 256 MB`)
+    }
+  } finally {
+    host.close()
+  }
 })
 
 test("the text heuristic alone never decides a verdict", async () => {

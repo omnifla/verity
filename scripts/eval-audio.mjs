@@ -85,7 +85,8 @@ async function download(spec) {
     const perPage = Math.ceil(spec.quota / 8)
     for (const { row_idx, row } of body.rows) {
       const kind = spec.kind(row, names)
-      const file = join(dir, `${kind}__${row_idx}.audio`)
+      // row_idx is remote data: no path separators, or it could write outside dir
+      const file = join(dir, `${kind}__${row_idx}.audio`.replace(/[^\w.-]/g, "_"))
       if (have[kind] >= spec.quota || taken[kind] >= perPage || existsSync(file)) continue
       const bytes = await audioBytes(row.audio)
       if (bytes) {

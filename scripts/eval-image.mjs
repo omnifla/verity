@@ -63,9 +63,13 @@ for (const [config, total, pages, caps] of plan) {
     for (let i = 0; i < rows.length; i += 4) {
       await Promise.all(
         rows.slice(i, i + 4).map(async (r) => {
+          // row fields are remote data: no path separators, or they could write outside dir
           const file = join(
             dir,
-            `${r.label}__${config === "reddit" ? "reddit" : r.model}__${r.row_id.slice(-8)}.img`,
+            `${r.label}__${config === "reddit" ? "reddit" : r.model}__${r.row_id.slice(-8)}.img`.replace(
+              /[^\w.-]/g,
+              "_",
+            ),
           );
           if (existsSync(file)) return;
           const bytes = await retry(async () => {

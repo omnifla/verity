@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { detectImage } from "../dist/image.js"
+import { detect } from "../dist/index.js"
 
 const A = (s) => Buffer.from(s, "latin1")
 const URI = "http://cv.iptc.org/newscodes/digitalsourcetype/"
@@ -53,9 +54,17 @@ test("PNG: XMP DigitalSourceType in attribute, element and resource form", () =>
 
 test("PNG: C2PA manifest value, long URI and short bare form", () => {
   assert.equal(one(png(["caBX", manifest(URI + "compositeWithTrainedAlgorithmicMedia")]))[0].score, 0.9)
-  const [s] = one(png(["caBX", manifest("algorithmicMedia")]))
-  assert.equal(s.score, 0.9)
+  const [s] = one(png(["caBX", manifest("trainedAlgorithmicMedia")]))
+  assert.equal(s.score, 0.98)
   assert.match(s.evidence, /C2PA manifest/)
+})
+
+test("algorithmicMedia is not AI, trainedAlgorithmicMedia is", async () => {
+  const gif = (v) => new Uint8Array(A("GIF89a....Iptc4xmpExt:DigitalSourceType " + URI + v))
+  for (const file of [(v) => png(itxt(xmpAttr(URI + v))), (v) => png(["caBX", manifest(v)]), gif]) {
+    assert.equal((await detect(file("algorithmicMedia"))).verdict, "unknown")
+    assert.equal((await detect(file("trainedAlgorithmicMedia"))).verdict, "ai")
+  }
 })
 
 test("PNG: a manifest without an AI source type is a weightless signal", () => {

@@ -4,8 +4,7 @@ const WINDOW = 8 * 1024 * 1024
 
 const MARKERS: [string, number][] = [
   ["trainedAlgorithmicMedia", 0.98],
-  ["compositeWithTrainedAlgorithmicMedia", 0.9],
-  ["algorithmicMedia", 0.9]
+  ["compositeWithTrainedAlgorithmicMedia", 0.9]
 ]
 
 const decoder = new TextDecoder("latin1")

@@ -249,21 +249,25 @@ export async function detectImageModel(
 
   // "outside" leaves the long side unbounded (2000x1 became 880000x440), so very thin
   // images are center-cropped to 16:1 first. Everything else goes through untouched.
-  const { width, height, orientation = 1 } = await sharp(bytes).metadata();
-  const [w, h] = orientation >= 5 ? [height, width] : [width, height]; // as rotate() leaves it
-  const max = 16 * Math.min(w, h);
-  const image = sharp(bytes).rotate();
-  if (Math.max(w, h) > max) {
-    const [cw, ch] = [Math.min(w, max), Math.min(h, max)];
-    image.extract({ left: (w - cw) >> 1, top: (h - ch) >> 1, width: cw, height: ch });
-  }
-
-  const { data, info } = await image
-    .flatten({ background: "#ffffff" })
-    .toColorspace("srgb")
-    .resize(model.resize, model.resize, { fit: "outside" })
-    .raw()
-    .toBuffer({ resolveWithObject: true });
+  // A file sharp can't decode gives no signal instead of rejecting detect().
+  const decoded = await (async () => {
+    const { width, height, orientation = 1 } = await sharp(bytes).metadata();
+    const [w, h] = orientation >= 5 ? [height, width] : [width, height]; // as rotate() leaves it
+    const max = 16 * Math.min(w, h);
+    const image = sharp(bytes).rotate();
+    if (Math.max(w, h) > max) {
+      const [cw, ch] = [Math.min(w, max), Math.min(h, max)];
+      image.extract({ left: (w - cw) >> 1, top: (h - ch) >> 1, width: cw, height: ch });
+    }
+    return image
+      .flatten({ background: "#ffffff" })
+      .toColorspace("srgb")
+      .resize(model.resize, model.resize, { fit: "outside" })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+  })().catch(() => null);
+  if (!decoded) return [];
+  const { data, info } = decoded;
 
   const n = model.size;
   const left = Math.floor((info.width - n) / 2);

@@ -7,11 +7,16 @@ const MARKERS: [string, number][] = [
   ["compositeWithTrainedAlgorithmicMedia", 0.9]
 ]
 
-const decoder = new TextDecoder("latin1")
+// Not TextDecoder("latin1"): that is windows-1252 and remaps bytes 0x80-0x9F, which breaks CBOR lengths.
+function bytesToString(b: Uint8Array): string {
+  let s = ""
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000))
+  return s
+}
 
 function scannable(bytes: Uint8Array): string {
-  if (bytes.length <= WINDOW * 2) return decoder.decode(bytes)
-  return decoder.decode(bytes.subarray(0, WINDOW)) + decoder.decode(bytes.subarray(bytes.length - WINDOW))
+  if (bytes.length <= WINDOW * 2) return bytesToString(bytes)
+  return bytesToString(bytes.subarray(0, WINDOW)) + bytesToString(bytes.subarray(bytes.length - WINDOW))
 }
 
 interface Found {
@@ -19,8 +24,8 @@ interface Found {
   manifest: boolean
 }
 
-// latin1 keeps one char per byte, so string offsets are byte offsets and ASCII markers match as-is.
-const latin1 = (b: Uint8Array, start: number, end: number) => decoder.decode(b.subarray(start, end))
+// One char per byte, so string offsets are byte offsets and ASCII markers match as-is.
+const latin1 = (b: Uint8Array, start: number, end: number) => bytesToString(b.subarray(start, end))
 
 // shortcut: regexes over the XMP packet, not an XML parser; fine for the three shapes tools write, upgrade if one is missed.
 const XMP_VALUE =

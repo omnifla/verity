@@ -107,3 +107,10 @@ test("other formats still use the byte scan", () => {
   const [s] = one(new Uint8Array(A("GIF89a....Iptc4xmpExt:DigitalSourceType " + URI + "trainedAlgorithmicMedia")))
   assert.equal(s.score, 0.98)
 })
+
+test("C2PA manifest: a value whose CBOR length byte is 0x80-0x9F is read", () => {
+  const value = "a".repeat(140 - 24) + "/trainedAlgorithmicMedia"
+  const [s] = one(png(["IHDR", "x"], ["caBX", manifest(value) + "\x64tail"], ["IDAT", "y"]))
+  assert.equal(s.score, 0.98)
+  assert.equal(s.validated, true)
+})

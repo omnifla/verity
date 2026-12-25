@@ -68,7 +68,7 @@ async function download(spec) {
   const dir = join(root, "audio", spec.suite)
   mkdirSync(dir, { recursive: true })
   const have = { real: 0, fake: 0 }
-  for (const f of readdirSync(dir)) have[f.split("__")[0]]++
+  const picked = new Map() // path to label. The cache folder can also hold files from runs with other options
   let seed = 7
   const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296
   for (let page = 0; page < 60 && (have.real < spec.quota || have.fake < spec.quota); page++) {
@@ -87,21 +87,23 @@ async function download(spec) {
       const kind = spec.kind(row, names)
       // row_idx is remote data: no path separators, or it could write outside dir
       const file = join(dir, `${kind}__${row_idx}.audio`.replace(/[^\w.-]/g, "_"))
-      if (have[kind] >= spec.quota || taken[kind] >= perPage || existsSync(file)) continue
-      const bytes = await audioBytes(row.audio)
-      if (bytes) {
+      if (have[kind] >= spec.quota || taken[kind] >= perPage || picked.has(file)) continue
+      if (!existsSync(file)) {
+        const bytes = await audioBytes(row.audio)
+        if (!bytes) continue
         writeFileSync(file, bytes)
-        have[kind]++
-        taken[kind]++
       }
+      picked.set(file, kind)
+      have[kind]++
+      taken[kind]++
     }
     console.log(`${spec.suite}: ${have.real} real, ${have.fake} fake`)
   }
+  return [...picked].map(([path, label]) => ({ path, label }))
 }
 
-for (const spec of PUBLIC) await download(spec)
-
-const suites = PUBLIC.map((s) => ({ suite: s.suite, files: readdirSync(join(root, "audio", s.suite)).map((f) => ({ path: join(root, "audio", s.suite, f), label: f.split("__")[0] })) }))
+const suites = []
+for (const spec of PUBLIC) suites.push({ suite: spec.suite, files: await download(spec) })
 if (arg("--real") || arg("--fake")) {
   const own = []
   for (const [label, dir] of [["real", arg("--real")], ["fake", arg("--fake")]]) {

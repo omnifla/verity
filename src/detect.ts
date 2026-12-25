@@ -1,5 +1,5 @@
 import { combine } from "./combine";
-import { WINDOW } from "./provenance";
+import { WINDOW, windowed } from "./provenance";
 import { sniff } from "./sniff";
 import { detectText, detectSynthid, type SynthIDConfig } from "./text";
 import { detectImage, detectImageModel, type ImageModel, type ImageModelOptions } from "./image";
@@ -31,8 +31,15 @@ async function readMedia(path: string): Promise<Uint8Array> {
     if (size < 2 ** 31) return await file.readFile();
     // Node can't read 2 GiB at once. Only the first and last WINDOW are searched, so read those, with a gap between them.
     const bytes = new Uint8Array(WINDOW * 2 + 1);
-    await file.read(bytes, 0, WINDOW, 0);
-    await file.read(bytes, WINDOW + 1, WINDOW, size - WINDOW);
+    for (const [offset, position] of [[0, 0], [WINDOW + 1, size - WINDOW]] as const) {
+      // one read can return less than asked, for example on a network drive
+      for (let done = 0; done < WINDOW; ) {
+        const { bytesRead } = await file.read(bytes, offset + done, WINDOW - done, position + done);
+        if (!bytesRead) break;
+        done += bytesRead;
+      }
+    }
+    windowed.add(bytes);
     return bytes;
   } finally {
     await file.close();

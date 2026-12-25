@@ -284,6 +284,7 @@ export async function detectImageModel(
     [s.inputNames[0]]: new ort.Tensor("float32", input, [1, 3, n, n]),
   });
   const logit: number = out[s.outputNames[0]].data[0];
+  if (!Number.isFinite(logit)) return []; // a broken model must not become a "human" verdict
   const shift = Math.log(model.threshold / (1 - model.threshold));
   const score = 1 / (1 + Math.exp(-(logit + model.bias - shift)));
 

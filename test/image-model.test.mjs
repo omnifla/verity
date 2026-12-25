@@ -89,17 +89,29 @@ test("model configs with unusable numbers are rejected", async () => {
 
 const runtimes = await Promise.all([import("sharp"), import("onnxruntime-node")]).catch(() => null)
 
-test("a very thin image is not scaled up into a huge one", { skip: !runtimes && "needs sharp and onnxruntime-node" }, async () => {
-  // Smallest runnable ONNX model, as raw protobuf: y = ReduceMean(x), x is float [1,3,4,4].
+const skip = !runtimes && "needs sharp and onnxruntime-node"
+
+// Smallest runnable ONNX model, as raw protobuf: y = ReduceMean(x), x is float [1,3,4,4].
+{
   const f = (n, v) => (typeof v === "number" ? [n << 3, v] : [(n << 3) | 2, v.length, ...Buffer.from(v)])
   const value = (name, dims) => [...f(1, name), ...f(2, f(1, [...f(1, 1), ...f(2, dims.flatMap((d) => f(1, f(1, d))))]))]
   const node = [...f(1, "x"), ...f(2, "y"), ...f(4, "ReduceMean")]
   const graph = [...f(1, node), ...f(2, "g"), ...f(11, value("x", [1, 3, 4, 4])), ...f(12, value("y", [1, 1, 1, 1]))]
   routes["/tiny.onnx"] = Buffer.from([...f(1, 7), ...f(7, graph), ...f(8, f(2, 13))])
+}
+const tiny = { ...defaultImageModel, name: "tiny", url: `${base}/tiny.onnx`, sha256: undefined, size: 4, resize: 440 }
+const sharp = runtimes?.[0].default
+const png = (width, height) => sharp({ create: { width, height, channels: 3, background: "#777" } }).png().toBuffer()
 
-  const tiny = { ...defaultImageModel, name: "tiny", url: `${base}/tiny.onnx`, sha256: undefined, size: 4, resize: 440 }
-  const sharp = runtimes[0].default
-  const png = (width, height) => sharp({ create: { width, height, channels: 3, background: "#777" } }).png().toBuffer()
+test("a model that outputs NaN gives no signal instead of a human verdict", { skip }, async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const broken = { ...tiny, mean: [1e300, -1e300, 0] } // overflows to -Infinity and Infinity, which average to NaN
+  const r = await verity.detect(await png(8, 8), { image: { model: broken, cacheDir } })
+  assert.equal(r.verdict, "unknown")
+  assert.deepEqual(r.signals, [])
+})
+
+test("a very thin image is not scaled up into a huge one", { skip }, async () => {
   const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
   await detectImageModel(await png(8, 8), tiny, { cacheDir }) // load the runtimes before measuring
   // EXIF orientation 6 swaps width and height, so the crop must use the rotated size

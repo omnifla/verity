@@ -26,7 +26,7 @@ async function load(url: URL): Promise<Uint8Array> {
   if (url.protocol === "file:") {
     const { readFile } = await import("node:fs/promises");
     const { fileURLToPath } = await import("node:url");
-    return new Uint8Array(await readFile(fileURLToPath(url)));
+    return readFile(fileURLToPath(url));
   }
   return download(url.href, MAX_URL_BYTES, URL_TIMEOUT_MS);
 }
@@ -69,5 +69,5 @@ export async function detectFile(
   options: DetectOptions = {},
 ): Promise<Result> {
   const { readFile } = await import("node:fs/promises");
-  return detect(new Uint8Array(await readFile(path)), options);
+  return detect(await readFile(path), options);
 }

@@ -138,6 +138,15 @@ test("GIF: a manifest label is read wherever the 255-byte blocks cut it", () => 
   }
 })
 
+test("GIF: a comment naming C2PA_GIF, or an empty manifest, does not hide the real one", () => {
+  const data = manifest("trainedAlgorithmicMedia")
+  const app = (blocks) => "\x21\xff\x0bC2PA_GIF\x01\0\0" + blocks + "\0"
+  for (const before of ["\x21\xfe\x0bC2PA_GIFabc\0", app("")]) {
+    const [s] = one(new Uint8Array(A("GIF89a...." + before + app(String.fromCharCode(data.length) + data) + ";")))
+    assert.equal(s?.score, 0.98)
+  }
+})
+
 test("C2PA manifest: a value whose CBOR length byte is 0x80-0x9F is read", () => {
   const value = "a".repeat(140 - 24) + "/trainedAlgorithmicMedia"
   const [s] = one(png(["IHDR", "x"], ["caBX", manifest(value) + "\x64tail"], ["IDAT", "y"]))

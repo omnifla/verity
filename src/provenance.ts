@@ -116,10 +116,12 @@ function parse(bytes: Uint8Array): Found | undefined {
 
 // GIF cuts the manifest into blocks of up to 255 bytes. Their length bytes land inside labels, so join the blocks first.
 function gifManifest(gif: string): string {
-  const start = gif.indexOf("C2PA_GIF")
+  const header = "\x21\xff\x0bC2PA_GIF"
   let out = ""
-  if (start === -1) return out
-  for (let p = start + 11, n; (n = gif.charCodeAt(p)) > 0; p += n + 1) out += gif.slice(p + 1, p + 1 + n)
+  for (let p = gif.indexOf(header); p !== -1; p = gif.indexOf(header, p)) {
+    p += header.length + 3 // 3-byte authentication code
+    for (let n; (n = gif.charCodeAt(p)) > 0; p += n + 1) out += gif.slice(p + 1, p + 1 + n)
+  }
   return out
 }
 

@@ -22,6 +22,11 @@ test("detectFile reads a small file, and the ends of one over 2 GiB", async () =
   }
 })
 
+test("MP3 frames are audio, UTF-16 text is not", async () => {
+  assert.equal(await kind("\xff\xfb\x90\x64" + "\0".repeat(12)), "audio")
+  assert.equal(await kind("\xff\xfeh\0e\0l\0l\0o\0!\0"), "unknown")
+})
+
 test("QuickTime files without an ftyp are video, text with the same letters is not", async () => {
   for (const atom of ["moov", "mdat", "wide", "free", "skip"]) assert.equal(await kind(`\0\0\0\x08${atom}\0\0\0\0`), "video", atom)
   assert.equal(await kind("\x7f\0\0\0mdat\0\0\0\0"), "video") // a large mdat

@@ -11,6 +11,10 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import verity from "../dist/index.js"
 import { detectImageModel, fetchModel, resolveModel, defaultImageModel } from "../dist/image.js"
 
+const root = mkdtempSync(join(tmpdir(), "verity-"))
+const tempDir = () => mkdtempSync(join(root, "t-"))
+test.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }))
+
 const body = Buffer.from("not really onnx")
 const routes = { "/m.onnx": body, "/bad/verity.json": '{"size":"x"}' }
 let hits = 0
@@ -27,7 +31,7 @@ const model = { ...defaultImageModel, name: "fake", url, sha256: createHash("sha
 test.after(() => (server.closeAllConnections(), server.close()))
 
 test("fetchModel downloads once, then serves from the cache", async () => {
-  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const cacheDir = tempDir()
   const a = await fetchModel(model, { cacheDir })
   const before = hits
   assert.equal(await fetchModel(model, { cacheDir }), a)
@@ -35,7 +39,7 @@ test("fetchModel downloads once, then serves from the cache", async () => {
 })
 
 test("a verified model is not read again, but is downloaded again if deleted", async (t) => {
-  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const cacheDir = tempDir()
   const path = await fetchModel(model, { cacheDir })
   const read = t.mock.method(fsp, "readFile")
   syncBuiltinESMExports()
@@ -49,7 +53,7 @@ test("a verified model is not read again, but is downloaded again if deleted", a
 })
 
 test("fetchModel rejects a download with the wrong sha256 and caches nothing", async () => {
-  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const cacheDir = tempDir()
   const bad = { ...model, sha256: "00".repeat(32) }
   await assert.rejects(fetchModel(bad, { cacheDir }), /sha256/)
   hits = 0
@@ -87,8 +91,8 @@ test("a model URL keeps its query, but does not send it to another host", async 
 })
 
 test("a cached file that fails its sha256 is downloaded again", async () => {
-  const path = await fetchModel(model, { cacheDir: mkdtempSync(join(tmpdir(), "verity-")) })
-  const other = mkdtempSync(join(tmpdir(), "verity-"))
+  const path = await fetchModel(model, { cacheDir: tempDir() })
+  const other = tempDir()
   const planted = join(other, path.split(/[\\/]/).pop())
   writeFileSync(planted, "tampered")
   assert.equal(await fetchModel(model, { cacheDir: other }), planted)
@@ -96,7 +100,7 @@ test("a cached file that fails its sha256 is downloaded again", async () => {
 })
 
 test("a wrong sha256 is rejected even after or during a load without one", async () => {
-  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const cacheDir = tempDir()
   const open = { ...model, sha256: undefined }
   const bad = { ...model, sha256: "00".repeat(32) }
   const first = fetchModel(open, { cacheDir })
@@ -107,7 +111,7 @@ test("a wrong sha256 is rejected even after or during a load without one", async
 })
 
 test("concurrent fetchModel calls share one download", async () => {
-  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const cacheDir = tempDir()
   const before = hits
   await Promise.all(Array.from({ length: 5 }, () => fetchModel(model, { cacheDir })))
   assert.equal(hits - before, 1)
@@ -115,7 +119,7 @@ test("concurrent fetchModel calls share one download", async () => {
 
 test("a download that announces more than the size limit is refused", async () => {
   const m = { ...model, name: "big", url: `${base}/big` }
-  await assert.rejects(fetchModel(m, { cacheDir: mkdtempSync(join(tmpdir(), "verity-")) }), /larger than/)
+  await assert.rejects(fetchModel(m, { cacheDir: tempDir() }), /larger than/)
 })
 
 test("model configs with unusable numbers are rejected", async () => {
@@ -127,14 +131,14 @@ test("model configs with unusable numbers are rejected", async () => {
 
 test("a runtime that is installed but broken is not reported as missing", async () => {
   const detectWith = async (sharpSource) => {
-    const root = mkdtempSync(join(tmpdir(), "verity-"))
-    cpSync(fileURLToPath(new URL("../dist", import.meta.url)), join(root, "dist"), { recursive: true })
-    writeFileSync(join(root, "package.json"), '{"type":"module"}')
+    const dir = tempDir()
+    cpSync(fileURLToPath(new URL("../dist", import.meta.url)), join(dir, "dist"), { recursive: true })
+    writeFileSync(join(dir, "package.json"), '{"type":"module"}')
     if (sharpSource) {
-      mkdirSync(join(root, "node_modules", "sharp"), { recursive: true })
-      writeFileSync(join(root, "node_modules", "sharp", "index.js"), sharpSource)
+      mkdirSync(join(dir, "node_modules", "sharp"), { recursive: true })
+      writeFileSync(join(dir, "node_modules", "sharp", "index.js"), sharpSource)
     }
-    const copy = await import(pathToFileURL(join(root, "dist", "image.js")).href)
+    const copy = await import(pathToFileURL(join(dir, "dist", "image.js")).href)
     return copy.detectImageModel(new Uint8Array(12), model)
   }
   await assert.rejects(detectWith(), /needs "sharp".*npm install sharp/)
@@ -158,7 +162,7 @@ const sharp = runtimes?.[0].default
 const png = (width, height) => sharp({ create: { width, height, channels: 3, background: "#777" } }).png().toBuffer()
 
 test("a model that outputs NaN gives no signal instead of a human verdict", { skip }, async () => {
-  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const cacheDir = tempDir()
   const broken = { ...tiny, mean: [1e300, -1e300, 0] } // overflows to -Infinity and Infinity, which average to NaN
   const r = await verity.detect(await png(8, 8), { image: { model: broken, cacheDir } })
   assert.equal(r.verdict, "unknown")
@@ -166,7 +170,7 @@ test("a model that outputs NaN gives no signal instead of a human verdict", { sk
 })
 
 test("a bad download without a sha256 is not kept", { skip }, async () => {
-  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const cacheDir = tempDir()
   const flaky = { ...tiny, name: "flaky", url: `${base}/flaky.onnx` }
   routes["/flaky.onnx"] = "<html>try again later</html>"
   await assert.rejects(detectImageModel(await png(8, 8), flaky, { cacheDir }))
@@ -175,8 +179,8 @@ test("a bad download without a sha256 is not kept", { skip }, async () => {
 })
 
 test("a per-call image option keeps the cacheDir from verity.new()", { skip }, async () => {
-  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
-  const own = mkdtempSync(join(tmpdir(), "verity-"))
+  const cacheDir = tempDir()
+  const own = tempDir()
   const v = verity.new({ cacheDir })
   await v.detect(await png(8, 8), { image: { model: tiny } })
   assert.equal(readdirSync(cacheDir).length, 1)
@@ -185,7 +189,7 @@ test("a per-call image option keeps the cacheDir from verity.new()", { skip }, a
 })
 
 test("a very thin image is not scaled up into a huge one", { skip }, async () => {
-  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const cacheDir = tempDir()
   await detectImageModel(await png(8, 8), tiny, { cacheDir }) // load the runtimes before measuring
   // EXIF orientation 6 swaps width and height, so the crop must use the rotated size
   const rotated = await sharp(await png(2000, 3)).jpeg().withMetadata({ orientation: 6 }).toBuffer()

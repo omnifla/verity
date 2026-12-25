@@ -2,7 +2,9 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import { createHash } from "node:crypto"
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync } from "node:fs"
+import fsp from "node:fs/promises"
+import { syncBuiltinESMExports } from "node:module"
+import { cpSync, rmSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -30,6 +32,20 @@ test("fetchModel downloads once, then serves from the cache", async () => {
   const before = hits
   assert.equal(await fetchModel(model, { cacheDir }), a)
   assert.equal(hits, before)
+})
+
+test("a verified model is not read again, but is downloaded again if deleted", async (t) => {
+  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const path = await fetchModel(model, { cacheDir })
+  const read = t.mock.method(fsp, "readFile")
+  syncBuiltinESMExports()
+  await fetchModel(model, { cacheDir })
+  assert.equal(read.mock.callCount(), 0)
+  t.mock.restoreAll()
+  syncBuiltinESMExports()
+  rmSync(path)
+  await fetchModel(model, { cacheDir })
+  assert.deepEqual(readFileSync(path), body)
 })
 
 test("fetchModel rejects a download with the wrong sha256 and caches nothing", async () => {

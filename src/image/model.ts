@@ -188,12 +188,14 @@ async function ensure(
   dir: string,
   path: string,
 ): Promise<string> {
-  const { mkdir, readFile, rename, rm, writeFile } =
+  const { access, mkdir, readFile, rename, rm, writeFile } =
     await import("node:fs/promises");
 
   const id = cacheKey(path, model);
+  const exists = () => access(path).then(() => true, () => false);
+  if (verified.has(id) && (await exists())) return path;
   const cached = await readFile(path).catch(() => undefined);
-  if (cached && (verified.has(id) || hashOk(cached, model))) {
+  if (cached && hashOk(cached, model)) {
     verified.add(id);
     return path;
   }

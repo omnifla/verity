@@ -2,9 +2,10 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import { createHash } from "node:crypto"
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import verity from "../dist/index.js"
 import { detectImageModel, fetchModel, resolveModel, defaultImageModel } from "../dist/image.js"
 
@@ -96,6 +97,17 @@ test("model configs with unusable numbers are rejected", async () => {
     await assert.rejects(resolveModel({ ...defaultImageModel, ...bad }), /invalid image model/, JSON.stringify(bad))
   }
   assert.equal(await resolveModel(defaultImageModel), defaultImageModel)
+})
+
+test("a runtime that is installed but broken is not reported as missing", async () => {
+  const root = mkdtempSync(join(tmpdir(), "verity-"))
+  cpSync(fileURLToPath(new URL("../dist", import.meta.url)), join(root, "dist"), { recursive: true })
+  writeFileSync(join(root, "package.json"), '{"type":"module"}')
+  const copy = await import(pathToFileURL(join(root, "dist", "image.js")).href)
+  await assert.rejects(copy.detectImageModel(new Uint8Array(12), model), /needs "sharp".*npm install sharp/)
+  mkdirSync(join(root, "node_modules", "sharp"), { recursive: true })
+  writeFileSync(join(root, "node_modules", "sharp", "index.js"), 'throw new Error("bad native binary")')
+  await assert.rejects(copy.detectImageModel(new Uint8Array(12), model), (e) => /could not load "sharp"/.test(e.message) && /bad native binary/.test(e.cause.message))
 })
 
 const runtimes = await Promise.all([import("sharp"), import("onnxruntime-node")]).catch(() => null)

@@ -7,6 +7,8 @@ export interface SynthIDConfig {
   samplingTableSeed: number;
   contextHistorySize: number;
   eosTokenId?: number;
+  /** Where the text was generated: PyTorch draws a different sampling table on each. `detectSynthid` tries both when unset, scoring uses "cpu". */
+  samplingTableDevice?: "cpu" | "cuda";
 }
 
 export interface SynthIDScore {
@@ -56,13 +58,46 @@ export function mt19937(seed: number): () => number {
   };
 }
 
+const mulhi = (a: number, b: number) => {
+  const low = (a >>> 16) * (b & 0xffff) + (((a & 0xffff) * (b & 0xffff)) >>> 16);
+  const mid = (a & 0xffff) * (b >>> 16) + (low & 0xffff);
+  return (a >>> 16) * (b >>> 16) + (low >>> 16) + (mid >>> 16);
+};
+
+// torch.randint on CUDA: entry i is the first word of Philox4x32-10 with key = seed and counter = (0, 0, i, 0).
+// shortcut: true on GPUs that run 65536 generator threads at once (A100, H100). Smaller ones (T4) lay the table out
+// differently and are missed, add their thread count here if someone needs them.
+function philox(seed: number): () => number {
+  const s = BigInt.asUintN(64, BigInt(seed));
+  let i = 0;
+  return () => {
+    let [a, b, c, d] = [0, 0, i++, 0];
+    let k0 = Number(s & 0xffffffffn);
+    let k1 = Number(s >> 32n);
+    for (let round = 0; round < 10; round++) {
+      const hiA = mulhi(0xd2511f53, a);
+      const hiC = mulhi(0xcd9e8d57, c);
+      const loA = Math.imul(0xd2511f53, a);
+      const loC = Math.imul(0xcd9e8d57, c);
+      [a, b, c, d] = [(hiC ^ b ^ k0) >>> 0, loC, (hiA ^ d ^ k1) >>> 0, loA];
+      k0 = (k0 + 0x9e3779b9) >>> 0;
+      k1 = (k1 + 0xbb67ae85) >>> 0;
+    }
+    return a;
+  };
+}
+
 const tables = new Map<string, Uint8Array>();
 
-function samplingTable(size: number, seed: number): Uint8Array {
-  const id = `${seed}:${size}`;
+function samplingTable(
+  size: number,
+  seed: number,
+  device: "cpu" | "cuda" = "cpu",
+): Uint8Array {
+  const id = `${device}:${seed}:${size}`;
   let table = tables.get(id);
   if (!table) {
-    const next = mt19937(seed);
+    const next = device === "cuda" ? philox(seed) : mt19937(seed);
     table = new Uint8Array(size);
     for (let i = 0; i < size; i++) table[i] = next() & 1;
     tables.set(id, table);
@@ -79,6 +114,7 @@ export function computeGValues(
   const table = samplingTable(
     config.samplingTableSize,
     config.samplingTableSeed,
+    config.samplingTableDevice,
   );
   const size = BigInt(config.samplingTableSize);
   const keys = config.keys.map(BigInt);
@@ -150,13 +186,20 @@ export function scoreSynthid(
 
 const MIN_POSITIONS = 20;
 const MIN_Z = 4;
+// z grows with length, so on long or repeated text a tiny bias alone reaches MIN_Z. Real watermarks average well above this.
+const MIN_MEAN_G = 0.51;
 
 export function detectSynthid(
   tokens: readonly number[],
   config: SynthIDConfig = synthidDemoConfig,
 ): Signal[] {
-  const { positions, meanG, z } = scoreSynthid(tokens, config);
-  if (positions < MIN_POSITIONS || z < MIN_Z) return [];
+  const devices = config.samplingTableDevice
+    ? [config.samplingTableDevice]
+    : (["cpu", "cuda"] as const);
+  const { positions, meanG, z } = devices
+    .map((d) => scoreSynthid(tokens, { ...config, samplingTableDevice: d }))
+    .reduce((a, b) => (b.z > a.z ? b : a));
+  if (positions < MIN_POSITIONS || z < MIN_Z || meanG < MIN_MEAN_G) return [];
   return [
     {
       detector: "synthid-text",

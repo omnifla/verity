@@ -34,6 +34,23 @@ test("flags watermarked tokens only", () => {
   assert.equal(detectSynthid(byName.repeated).length, 0)
 })
 
+test("finds the watermark in a real answer generated on a GPU", () => {
+  const { keys, tokens } = JSON.parse(readFileSync(new URL("./fixtures/synthid-qwen.json", import.meta.url), "utf8"))
+  const config = { ...synthidDemoConfig, keys }
+  assert.equal(detectSynthid(tokens, config).length, 1)
+  assert.equal(detectSynthid(tokens, { ...config, samplingTableDevice: "cuda" }).length, 1)
+  assert.equal(detectSynthid(tokens, { ...config, samplingTableDevice: "cpu" }).length, 0)
+  assert.equal(detectSynthid(tokens).length, 0) // wrong keys
+})
+
+test("long repeated text without a watermark is not flagged", () => {
+  const next = mt19937(57)
+  const block = Array.from({ length: 1100 }, () => next() % 150000)
+  const tokens = Array(20).fill(block).flat()
+  assert.ok(scoreSynthid(tokens).z > 4) // z alone would flag it
+  assert.deepEqual(detectSynthid(tokens), [])
+})
+
 test("verity.detect combines synthid via tokenize option", async () => {
   const tokens = cases.find((c) => c.name === "watermarked").tokens
   const result = await verity.detect("any text", { synthid: { tokenize: () => tokens } })

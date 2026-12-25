@@ -48,12 +48,16 @@ SynthID works on tokens, so pass the tokenizer of the model you think wrote the 
 await verity.detect(text, {
   synthid: {
     tokenize: (text) => myTokenizer.encode(text), // returns number[]
-    // config: { ... }  // optional SynthIDConfig, defaults to the public demo keys
+    // config: { ... }  // optional SynthIDConfig, defaults to the public demo keys of synthid-text 0.2.x
   },
 })
 ```
 
-A found watermark adds a `synthid-text` signal that outweighs everything else. A watermark made with different keys or a different tokenizer won't be found.
+A found watermark adds a `synthid-text` signal that outweighs everything else. A watermark made with different keys or a different tokenizer won't be found. Neither will one from the Gemini app, which uses another scheme.
+
+We tested it on 2,294 watermarked answers from the [Qwen3-4B SynthID corpus](https://huggingface.co/datasets/xlr8harder/synthid-qwen3-4b-instruct-2507-wildchat), with the right keys. It needs length: it found 84% of answers with 400 or more tokens, 30% of those with 200 to 400, and almost none below that. It was wrong once in 12,982 checks on books, reviews, Wikipedia, unwatermarked answers and answers with other keys.
+
+PyTorch builds the watermark differently on a CPU and on a GPU. verity tries both, but misses text made on GPUs too small to run 65,536 threads at once, such as a T4.
 
 ## Use one detector
 

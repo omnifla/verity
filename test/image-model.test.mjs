@@ -68,6 +68,17 @@ test("a cached file that fails its sha256 is downloaded again", async () => {
   assert.deepEqual(readFileSync(planted), body)
 })
 
+test("a wrong sha256 is rejected even after or during a load without one", async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const open = { ...model, sha256: undefined }
+  const bad = { ...model, sha256: "00".repeat(32) }
+  const first = fetchModel(open, { cacheDir })
+  await assert.rejects(fetchModel(bad, { cacheDir }), /sha256/)
+  await first
+  await fetchModel(open, { cacheDir })
+  await assert.rejects(fetchModel(bad, { cacheDir }), /sha256/)
+})
+
 test("concurrent fetchModel calls share one download", async () => {
   const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
   const before = hits

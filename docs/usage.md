@@ -36,7 +36,7 @@ Only do this with URLs you trust. An allowed URL can point at your internal netw
 
 ## Metadata labels
 
-Formats: PNG, JPEG, GIF, WebP, WAV, FLAC, Ogg, MP3, M4A, MP4/MOV, AVI, MKV/WebM.
+Formats: PNG, JPEG, GIF, WebP, AVIF, HEIC, WAV, FLAC, Ogg, MP3, M4A, MP4/MOV, AVI, MKV/WebM.
 
 A label only counts in the XMP `DigitalSourceType` field or the C2PA manifest, so a file that just mentions the words isn't called AI. PNG and JPEG are read field by field. Other formats are searched for those same fields, and only in the first and last 8 MiB if they are over 16 MiB. A file whose label was never added, or was stripped, gives `"unknown"`.
 

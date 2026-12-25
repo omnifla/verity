@@ -4,11 +4,10 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import sharp from "sharp";
 import { detectImageModel } from "../dist/image.js";
 
@@ -43,6 +42,9 @@ let seed = 42;
 const rnd = () =>
   (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
 
+// Files this run picked. The cache folder can also hold files from runs with other options.
+const sample = new Set();
+
 for (const [config, total, pages, caps] of plan) {
   for (let p = 0; p < pages; p++) {
     const offset = Math.floor(rnd() * (total - 100));
@@ -71,6 +73,7 @@ for (const [config, total, pages, caps] of plan) {
               "_",
             ),
           );
+          sample.add(file);
           if (existsSync(file)) return;
           const bytes = await retry(async () => {
             const res = await fetch(r.image.src);
@@ -86,9 +89,9 @@ for (const [config, total, pages, caps] of plan) {
 
 // A score of 0.5 or more means "ai", the same cut-off verity.detect uses.
 const rows = [];
-for (const f of readdirSync(dir).filter((f) => f.endsWith(".img"))) {
-  const raw = readFileSync(join(dir, f));
-  const [label, gen] = f.split("__");
+for (const file of [...sample].filter((f) => existsSync(f))) {
+  const raw = readFileSync(file);
+  const [label, gen] = basename(file).split("__");
   const score = async (b) =>
     (await detectImageModel(new Uint8Array(b)))[0].score;
   const web = await sharp(raw)

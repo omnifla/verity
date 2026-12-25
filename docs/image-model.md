@@ -44,6 +44,6 @@ Set `v.model` to an `"owner/repo"` Hugging Face id (or a base URL) that has a `v
   "bias": 0.88, "threshold": 0.65, "sha256": "…", "url": "model.onnx" }
 ```
 
-The model takes one `[1, 3, size, size]` float image and returns one logit, higher meaning AI. `threshold` is the model's own cut-off. You can also pass the same fields as an object.
+The model takes one `[1, 3, size, size]` float image and returns one logit, higher meaning AI. `threshold` is the model's own cut-off. You can also pass the same fields as an object, which also needs a `name` and a full `https://` address as its `url`.
 
 Only load models you trust: the `sha256` comes from the same repo, so it only catches corruption.

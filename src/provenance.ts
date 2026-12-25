@@ -2,6 +2,9 @@ import type { Kind, Signal } from "./types"
 
 export const WINDOW = 8 * 1024 * 1024
 
+// Most metadata to turn into a string. Real manifests are far smaller, and V8 throws at about 512 MiB.
+const MAX_METADATA = WINDOW * 2
+
 const MARKERS: [string, number][] = [
   ["trainedAlgorithmicMedia", 0.98],
   ["compositeWithTrainedAlgorithmicMedia", 0.9]
@@ -59,7 +62,8 @@ function parsePng(b: Uint8Array): Found {
     const start = p + 8
     const end = start + len
     if (end + 4 > b.length) break // truncated, keep what we have
-    if (type === "caBX") fromManifest(latin1(b, start, end), out)
+    if (len > MAX_METADATA) {} // image data, or metadata too big to be real
+    else if (type === "caBX") fromManifest(latin1(b, start, end), out)
     else if (type === "iTXt") {
       // keyword NUL, compression flag, method, language NUL, translated keyword NUL, text.
       // shortcut: compressed XMP (flag 1) is skipped; the XMP spec says to store it uncompressed.
@@ -93,7 +97,7 @@ function parseJpeg(b: Uint8Array): Found {
     if (m === 0xe1) {
       const d = latin1(b, start, end)
       if (d.startsWith(XMP_NS)) fromXmp(d.slice(XMP_NS.length), out)
-    } else if (m === 0xeb && b[start] === 0x4a && b[start + 1] === 0x50) {
+    } else if (m === 0xeb && jumbf.length < MAX_METADATA && b[start] === 0x4a && b[start + 1] === 0x50) {
       // JPEG XT box: "JP", instance, sequence, then the JUMBF bytes. shortcut: a value split across two segments is missed.
       jumbf += latin1(b, start + 8, end)
     }

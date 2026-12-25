@@ -93,6 +93,13 @@ test("XMP built to make the parser backtrack is read quickly", () => {
   }
 })
 
+test("PNG: a metadata chunk too big for a string is skipped", () => {
+  const big = new Uint8Array(2 ** 29 + 100)
+  big.set(png(["caBX", ""]).subarray(0, 16))
+  new DataView(big.buffer).setUint32(8, 2 ** 29)
+  assert.deepEqual(one(big), [])
+})
+
 test("JPEG: XMP in APP1 and the manifest in APP11", () => {
   const m = URI + "trainedAlgorithmicMedia"
   assert.equal(one(jpeg([0xe1, XMP_NS + xmpAttr(m)]))[0].score, 0.98)

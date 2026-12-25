@@ -150,6 +150,15 @@ test("a model that outputs NaN gives no signal instead of a human verdict", { sk
   assert.deepEqual(r.signals, [])
 })
 
+test("a bad download without a sha256 is not kept", { skip }, async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const flaky = { ...tiny, name: "flaky", url: `${base}/flaky.onnx` }
+  routes["/flaky.onnx"] = "<html>try again later</html>"
+  await assert.rejects(detectImageModel(await png(8, 8), flaky, { cacheDir }))
+  routes["/flaky.onnx"] = routes["/tiny.onnx"]
+  assert.equal((await detectImageModel(await png(8, 8), flaky, { cacheDir })).length, 1)
+})
+
 test("a per-call image option keeps the cacheDir from verity.new()", { skip }, async () => {
   const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
   const own = mkdtempSync(join(tmpdir(), "verity-"))

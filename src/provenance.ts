@@ -28,11 +28,12 @@ interface Found {
 const latin1 = (b: Uint8Array, start: number, end: number) => bytesToString(b.subarray(start, end))
 
 // shortcut: regexes over the XMP packet, not an XML parser; fine for the three shapes tools write, upgrade if one is missed.
+// Every repeat is bounded by "<", a quote or a fixed start, so hostile input can't make it quadratic. Keep it that way.
 const XMP_VALUE =
-  /[\w-]+:DigitalSourceType\s*=\s*["']([^"']*)["']|<[\w-]+:DigitalSourceType\b[^>]*?resource\s*=\s*["']([^"']*)["']|<[\w-]+:DigitalSourceType\b[^>]*>\s*([^<\s][^<]*?)\s*<\//g
+  /[\w-]:DigitalSourceType\s*=\s*["']([^"']*)["']|<[\w-]+:DigitalSourceType\b[^<>]*?resource\s*=\s*["']([^"']*)["']|<[\w-]+:DigitalSourceType\b[^<>]*>\s*([^<\s][^<]*)<\//g
 
 function fromXmp(xmp: string, out: Found) {
-  for (const m of xmp.matchAll(XMP_VALUE)) out.labels.push({ value: m[1] ?? m[2] ?? m[3] ?? "", where: "XMP" })
+  for (const m of xmp.matchAll(XMP_VALUE)) out.labels.push({ value: m[1] ?? m[2] ?? m[3]?.trim() ?? "", where: "XMP" })
 }
 
 // The manifest is CBOR: the text key "digitalSourceType" (0x71 + 17 chars) followed by a text-string value.

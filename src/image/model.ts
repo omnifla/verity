@@ -87,18 +87,25 @@ async function loadConfig(id: string): Promise<ImageModel> {
       `verity: "${id}" is not an "owner/repo" id or an http(s) URL`,
     );
   }
-  const base = isUrl
-    ? id.replace(/\/?$/, "/")
-    : `https://huggingface.co/${id}/resolve/main/`;
+  const base = new URL(
+    isUrl ? id : `https://huggingface.co/${id}/resolve/main/`,
+  );
+  if (!base.pathname.endsWith("/")) base.pathname += "/";
+  // a query can hold an access token: keep it for this host, never send it to another
+  const resolve = (file: string) => {
+    const url = new URL(file, base);
+    if (url.origin === base.origin && !url.search) url.search = base.search;
+    return url.href;
+  };
   const c = JSON.parse(
     new TextDecoder().decode(
-      await download(base + "verity.json", 1 << 20, 30_000),
+      await download(resolve("verity.json"), 1 << 20, 30_000),
     ),
   ) as Partial<ImageModel>;
   return {
     ...(c as ImageModel),
-    name: c.name ?? id.replace(/^https?:\/\//, ""),
-    url: new URL(c.url ?? "model.onnx", base).href,
+    name: c.name ?? id.replace(/^https?:\/\/|[?#].*$/g, ""),
+    url: resolve(c.url ?? "model.onnx"),
   };
 }
 

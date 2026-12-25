@@ -111,6 +111,9 @@ async function loadConfig(id: string): Promise<ImageModel> {
 
 const MAX_MODEL_BYTES = 1 << 30;
 
+// a query can hold an access token, and errors end up in logs
+const withoutQuery = (url: string) => url.replace(/[?#].*$/, "");
+
 /** Downloads into memory, giving up past `maxBytes` or `timeoutMs` (which covers reading the body too). */
 export async function download(
   url: string,
@@ -119,10 +122,10 @@ export async function download(
 ): Promise<Uint8Array> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok)
-    throw new Error(`verity: failed to download ${url} (${res.status})`);
+    throw new Error(`verity: failed to download ${withoutQuery(url)} (${res.status})`);
   const tooBig = () =>
     new Error(
-      `verity: ${url} is larger than ${maxBytes} bytes, refusing to download it`,
+      `verity: ${withoutQuery(url)} is larger than ${maxBytes} bytes, refusing to download it`,
     );
   if (Number(res.headers.get("content-length")) > maxBytes) {
     await res.body?.cancel();
@@ -209,7 +212,7 @@ async function ensure(
   const bytes = await download(model.url, MAX_MODEL_BYTES, 300_000);
   if (!hashOk(bytes, model))
     throw new Error(
-      `verity: ${model.url} does not match its expected sha256, refusing to use it`,
+      `verity: ${withoutQuery(model.url)} does not match its expected sha256, refusing to use it`,
     );
 
   await mkdir(dir, { recursive: true });

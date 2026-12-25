@@ -17,7 +17,9 @@ export function sniff(b: Uint8Array): Exclude<Kind, "text"> | null {
   if (ascii(b, 0, 4) === "fLaC" || ascii(b, 0, 4) === "OggS" || ascii(b, 0, 3) === "ID3") return "audio"
   if (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0) return "audio"
   if (ascii(b, 4, 4) === "ftyp") {
-    return ascii(b, 8, 4).startsWith("M4A") ? "audio" : "video"
+    const brand = ascii(b, 8, 4)
+    if (/^M4[AB]/.test(brand)) return "audio"
+    return /^(avif|avis|hei[cmsx]|mif1|crx )$/.test(brand) ? "image" : "video"
   }
   if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "video"
   return null

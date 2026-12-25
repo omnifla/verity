@@ -12,7 +12,7 @@ v.model = true // downloads a 23.8 MB model on first use, then caches it
 const result = await v.detect(imageBytes)
 ```
 
-With the model on, an unlabelled image can come back as `"human"`. Formats: PNG, JPEG, GIF, WebP.
+With the model on, an unlabelled image can come back as `"human"`. Formats: PNG, JPEG, GIF, WebP, AVIF.
 
 ## The default model
 

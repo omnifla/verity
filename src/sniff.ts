@@ -21,6 +21,8 @@ export function sniff(b: Uint8Array): Exclude<Kind, "text"> | null {
     if (/^M4[AB]/.test(brand)) return "audio"
     return /^(avif|avis|hei[cmsx]|mif1|crx )$/.test(brand) ? "image" : "video"
   }
+  // older QuickTime starts with another atom. wide, free and skip are also words, so check that their size is small.
+  if (/^(moov|mdat)$/.test(ascii(b, 4, 4)) || (b[0] === 0 && /^(wide|free|skip)$/.test(ascii(b, 4, 4)))) return "video"
   if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "video"
   return null
 }

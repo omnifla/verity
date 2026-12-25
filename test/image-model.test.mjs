@@ -20,7 +20,7 @@ const routes = { "/m.onnx": body, "/bad/verity.json": '{"size":"x"}' }
 let hits = 0
 const server = createServer((req, res) => {
   hits++
-  if (req.url === "/big") return res.writeHead(200, { "content-length": String(2 ** 31) }).flushHeaders()
+  if (req.url.startsWith("/big")) return res.writeHead(200, { "content-length": String(2 ** 31) }).flushHeaders()
   const data = routes[req.url.split("?")[0]]
   res.writeHead(data ? 200 : 404).end(data)
 })
@@ -122,6 +122,14 @@ test("models with the same URL but another sha256 do not share a file", async ()
   await load("C", false)
   assert.equal(await load("A", true), a)
   assert.equal(readFileSync(a, "utf8"), "A")
+})
+
+test("download errors do not show the URL's query, which can hold a token", async () => {
+  const clean = (e) => /127\.0\.0\.1/.test(e.message) && !/secret/.test(e.message)
+  for (const path of ["/none", "/big", "/m.onnx"]) {
+    const m = { ...model, url: `${base}${path}?token=secret`, sha256: "00".repeat(32) }
+    await assert.rejects(fetchModel(m, { cacheDir: tempDir() }), clean, path)
+  }
 })
 
 test("concurrent fetchModel calls share one download", async () => {

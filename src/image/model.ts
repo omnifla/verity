@@ -222,9 +222,12 @@ async function ensure(
 async function optional(name: string, what: string): Promise<any> {
   try {
     return await import(name);
-  } catch {
+  } catch (cause: any) {
     throw new Error(
-      `verity: the image model needs "${name}" (${what}). Install it with: npm install ${name}`,
+      cause?.code === "ERR_MODULE_NOT_FOUND"
+        ? `verity: the image model needs "${name}" (${what}). Install it with: npm install ${name}`
+        : `verity: could not load "${name}" (${what}), it may need reinstalling: ${cause?.message}`,
+      { cause },
     );
   }
 }

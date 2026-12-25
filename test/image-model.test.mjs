@@ -76,6 +76,16 @@ test("a model id resolves through verity.json, with url relative to it", async (
   await assert.rejects(resolveModel("not-a-repo-id"), /owner\/repo/)
 })
 
+test("a model URL keeps its query, but does not send it to another host", async () => {
+  const cfg = { size: 224, resize: 256, mean: [0, 0, 0], std: [1, 1, 1], bias: 0, threshold: 0.5 }
+  routes["/q/verity.json"] = JSON.stringify(cfg)
+  const m = await resolveModel(`${base}/q?token=x`)
+  assert.equal(m.url, `${base}/q/model.onnx?token=x`)
+  assert.doesNotMatch(m.name, /token/) // the name ends up in file names and evidence
+  routes["/q2/verity.json"] = JSON.stringify({ ...cfg, url: "https://example.com/m.onnx" })
+  assert.equal((await resolveModel(`${base}/q2?token=x`)).url, "https://example.com/m.onnx")
+})
+
 test("a cached file that fails its sha256 is downloaded again", async () => {
   const path = await fetchModel(model, { cacheDir: mkdtempSync(join(tmpdir(), "verity-")) })
   const other = mkdtempSync(join(tmpdir(), "verity-"))

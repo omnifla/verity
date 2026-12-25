@@ -1,6 +1,6 @@
 {
   "name": "@omnifla/verity",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Detect AI-generated text, images, audio and video",
   "keywords": [
     "ai-detection",

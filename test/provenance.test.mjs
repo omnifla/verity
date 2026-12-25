@@ -87,6 +87,15 @@ test("PNG: a truncated file does not throw", () => {
   assert.doesNotThrow(() => one(full.subarray(0, 12)))
 })
 
+test("XMP built to make the parser backtrack is read quickly", () => {
+  const n = 200_000
+  for (const xmp of ["a".repeat(n), "<a:DigitalSourceType>x" + " ".repeat(n), "<a:DigitalSourceType ".repeat(n / 20)]) {
+    const start = performance.now()
+    assert.deepEqual(one(png(itxt(xmp))), [])
+    assert.ok(performance.now() - start < 1000, xmp.slice(0, 25)) // took 7 to 60 seconds before the fix
+  }
+})
+
 test("JPEG: XMP in APP1 and the manifest in APP11", () => {
   const m = URI + "trainedAlgorithmicMedia"
   assert.equal(one(jpeg([0xe1, XMP_NS + xmpAttr(m)]))[0].score, 0.98)

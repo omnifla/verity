@@ -15,7 +15,8 @@ export function sniff(b: Uint8Array): Exclude<Kind, "text"> | null {
     if (form === "AVI ") return "video"
   }
   if (ascii(b, 0, 4) === "fLaC" || ascii(b, 0, 4) === "OggS" || ascii(b, 0, 3) === "ID3") return "audio"
-  if (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0) return "audio"
+  // MPEG audio sync, except FF FE, which starts UTF-16 text
+  if (b[0] === 0xff && b[1] !== 0xfe && ((b[1] ?? 0) & 0xe0) === 0xe0) return "audio"
   if (ascii(b, 4, 4) === "ftyp") {
     const brand = ascii(b, 8, 4)
     if (/^M4[AB]/.test(brand)) return "audio"

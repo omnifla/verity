@@ -158,9 +158,6 @@ async function defaultCacheDir(): Promise<string> {
   return join(env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "verity");
 }
 
-// Includes the hash, so a load without a sha256 never vouches for one that has it.
-const cacheKey = (path: string, model: ImageModel) =>
-  `${path}:${model.sha256?.toLowerCase() ?? ""}`;
 const verified = new Set<string>();
 const inflight = new Map<string, Promise<string>>();
 
@@ -171,16 +168,18 @@ export async function fetchModel(
 ): Promise<string> {
   const { join } = await import("node:path");
   const dir = options.cacheDir ?? (await defaultCacheDir());
-  // keyed by url so two models with the same filename can't collide
-  const key = createHash("sha256").update(model.url).digest("hex").slice(0, 12);
+  // keyed by url and hash, so a file is never shared with a model that expects other bytes
+  const key = createHash("sha256")
+    .update(model.url + (model.sha256 ? `#${model.sha256.toLowerCase()}` : ""))
+    .digest("hex")
+    .slice(0, 12);
   const path = join(dir, `${model.name.replace(/[^\w.-]/g, "_")}-${key}.onnx`);
 
   // no await between get and set, so concurrent callers share one download
-  const id = cacheKey(path, model);
-  let pending = inflight.get(id);
+  let pending = inflight.get(path);
   if (!pending) {
-    pending = ensure(model, dir, path).finally(() => inflight.delete(id));
-    inflight.set(id, pending);
+    pending = ensure(model, dir, path).finally(() => inflight.delete(path));
+    inflight.set(path, pending);
   }
   return pending;
 }
@@ -198,12 +197,11 @@ async function ensure(
   const { access, mkdir, readFile, rename, rm, writeFile } =
     await import("node:fs/promises");
 
-  const id = cacheKey(path, model);
   const exists = () => access(path).then(() => true, () => false);
-  if (verified.has(id) && (await exists())) return path;
+  if (verified.has(path) && (await exists())) return path;
   const cached = await readFile(path).catch(() => undefined);
   if (cached && hashOk(cached, model)) {
-    verified.add(id);
+    verified.add(path);
     return path;
   }
   if (cached) await rm(path, { force: true }); // corrupt or tampered, download it again
@@ -223,7 +221,7 @@ async function ensure(
     await rm(tmp, { force: true });
     throw err;
   }
-  verified.add(id);
+  verified.add(path);
   return path;
 }
 
@@ -253,8 +251,7 @@ export async function detectImageModel(
   const ort = await optional("onnxruntime-node", "runs the model");
 
   const path = await fetchModel(model, options);
-  const id = cacheKey(path, model);
-  let session = sessions.get(id);
+  let session = sessions.get(path);
   if (!session) {
     session = ort.InferenceSession.create(path).catch(async (err: unknown) => {
       // without a hash the file may be an error page saved as the model, so don't keep it
@@ -262,10 +259,10 @@ export async function detectImageModel(
         const { rm } = await import("node:fs/promises");
         await rm(path, { force: true }).catch(() => {});
       }
-      sessions.delete(id);
+      sessions.delete(path);
       throw err;
     }) as Promise<any>;
-    sessions.set(id, session);
+    sessions.set(path, session);
   }
   const s = await session;
 

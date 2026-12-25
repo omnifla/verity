@@ -110,6 +110,20 @@ test("a wrong sha256 is rejected even after or during a load without one", async
   await assert.rejects(fetchModel(bad, { cacheDir }), /sha256/)
 })
 
+test("models with the same URL but another sha256 do not share a file", async () => {
+  const cacheDir = tempDir()
+  const load = (data, pinned) => {
+    routes["/moving.onnx"] = Buffer.from(data)
+    const sha256 = pinned ? createHash("sha256").update(data).digest("hex") : undefined
+    return fetchModel({ ...model, url: `${base}/moving.onnx`, sha256 }, { cacheDir })
+  }
+  const a = await load("A", true)
+  await load("B", true)
+  await load("C", false)
+  assert.equal(await load("A", true), a)
+  assert.equal(readFileSync(a, "utf8"), "A")
+})
+
 test("concurrent fetchModel calls share one download", async () => {
   const cacheDir = tempDir()
   const before = hits

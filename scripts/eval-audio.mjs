@@ -4,7 +4,7 @@
 //   node scripts/eval-audio.mjs [--quick] [--model small|base|both] [--dir <cache>] [--real <dir> --fake <dir>]
 // --real/--fake add your own clips as a third suite called "own".
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fetchModel } from "../dist/image.js"
@@ -91,7 +91,8 @@ async function download(spec) {
       if (!existsSync(file)) {
         const bytes = await audioBytes(row.audio)
         if (!bytes) continue
-        writeFileSync(file, bytes)
+        writeFileSync(`${file}.tmp`, bytes) // renamed when complete, so an interrupted run leaves no broken clip
+        renameSync(`${file}.tmp`, file)
       }
       picked.set(file, kind)
       have[kind]++

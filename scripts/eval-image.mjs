@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -79,7 +80,9 @@ for (const [config, total, pages, caps] of plan) {
             const res = await fetch(r.image.src);
             return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
           });
-          if (bytes) writeFileSync(file, bytes);
+          if (!bytes) return;
+          writeFileSync(`${file}.tmp`, bytes); // renamed when complete, so an interrupted run leaves no broken image
+          renameSync(`${file}.tmp`, file);
         }),
       );
     }

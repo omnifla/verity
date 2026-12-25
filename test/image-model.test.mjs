@@ -116,14 +116,19 @@ test("model configs with unusable numbers are rejected", async () => {
 })
 
 test("a runtime that is installed but broken is not reported as missing", async () => {
-  const root = mkdtempSync(join(tmpdir(), "verity-"))
-  cpSync(fileURLToPath(new URL("../dist", import.meta.url)), join(root, "dist"), { recursive: true })
-  writeFileSync(join(root, "package.json"), '{"type":"module"}')
-  const copy = await import(pathToFileURL(join(root, "dist", "image.js")).href)
-  await assert.rejects(copy.detectImageModel(new Uint8Array(12), model), /needs "sharp".*npm install sharp/)
-  mkdirSync(join(root, "node_modules", "sharp"), { recursive: true })
-  writeFileSync(join(root, "node_modules", "sharp", "index.js"), 'throw new Error("bad native binary")')
-  await assert.rejects(copy.detectImageModel(new Uint8Array(12), model), (e) => /could not load "sharp"/.test(e.message) && /bad native binary/.test(e.cause.message))
+  const detectWith = async (sharpSource) => {
+    const root = mkdtempSync(join(tmpdir(), "verity-"))
+    cpSync(fileURLToPath(new URL("../dist", import.meta.url)), join(root, "dist"), { recursive: true })
+    writeFileSync(join(root, "package.json"), '{"type":"module"}')
+    if (sharpSource) {
+      mkdirSync(join(root, "node_modules", "sharp"), { recursive: true })
+      writeFileSync(join(root, "node_modules", "sharp", "index.js"), sharpSource)
+    }
+    const copy = await import(pathToFileURL(join(root, "dist", "image.js")).href)
+    return copy.detectImageModel(new Uint8Array(12), model)
+  }
+  await assert.rejects(detectWith(), /needs "sharp".*npm install sharp/)
+  await assert.rejects(detectWith('throw new Error("bad native binary")'), (e) => /could not load "sharp"/.test(e.message) && /bad native binary/.test(e.cause.message))
 })
 
 const runtimes = await Promise.all([import("sharp"), import("onnxruntime-node")]).catch(() => null)

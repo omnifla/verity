@@ -249,9 +249,16 @@ export async function detectImageModel(
   const id = cacheKey(path, model);
   let session = sessions.get(id);
   if (!session) {
-    const created: Promise<any> = ort.InferenceSession.create(path);
-    created.catch(() => sessions.delete(id));
-    sessions.set(id, (session = created));
+    session = ort.InferenceSession.create(path).catch(async (err: unknown) => {
+      // without a hash the file may be an error page saved as the model, so don't keep it
+      if (!model.sha256) {
+        const { rm } = await import("node:fs/promises");
+        await rm(path, { force: true }).catch(() => {});
+      }
+      sessions.delete(id);
+      throw err;
+    }) as Promise<any>;
+    sessions.set(id, session);
   }
   const s = await session;
 

@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import { createHash } from "node:crypto"
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import verity from "../dist/index.js"
@@ -120,6 +120,16 @@ test("a model that outputs NaN gives no signal instead of a human verdict", { sk
   const r = await verity.detect(await png(8, 8), { image: { model: broken, cacheDir } })
   assert.equal(r.verdict, "unknown")
   assert.deepEqual(r.signals, [])
+})
+
+test("a per-call image option keeps the cacheDir from verity.new()", { skip }, async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  const own = mkdtempSync(join(tmpdir(), "verity-"))
+  const v = verity.new({ cacheDir })
+  await v.detect(await png(8, 8), { image: { model: tiny } })
+  assert.equal(readdirSync(cacheDir).length, 1)
+  await v.detect(await png(8, 8), { image: { model: tiny, cacheDir: own } })
+  assert.equal(readdirSync(own).length, 1)
 })
 
 test("a very thin image is not scaled up into a huge one", { skip }, async () => {

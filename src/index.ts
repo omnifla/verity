@@ -14,6 +14,7 @@ function create(defaults: VerityOptions = {}) {
       ...rest,
       ...(self.model ? { image: { model: self.model, cacheDir } } : {}),
       ...extra,
+      ...(extra.image ? { image: { cacheDir, ...extra.image } } : {}),
     };
   };
   const self = {

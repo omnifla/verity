@@ -60,7 +60,7 @@ test("PNG: C2PA manifest value, long URI and short bare form", () => {
 })
 
 test("algorithmicMedia is not AI, trainedAlgorithmicMedia is", async () => {
-  const gif = (v) => new Uint8Array(A("GIF89a....Iptc4xmpExt:DigitalSourceType " + URI + v))
+  const gif = (v) => new Uint8Array(A("GIF89a...." + xmpAttr(URI + v)))
   for (const file of [(v) => png(itxt(xmpAttr(URI + v))), (v) => png(["caBX", manifest(v)]), gif]) {
     assert.equal((await detect(file("algorithmicMedia"))).verdict, "unknown")
     assert.equal((await detect(file("trainedAlgorithmicMedia"))).verdict, "ai")
@@ -112,9 +112,26 @@ test("JPEG: the marker outside its field, or after the scan, does not count", ()
   assert.deepEqual(one(jpeg([0xe1, xmpAttr(m)])), []) // APP1 without the XMP namespace header
 })
 
-test("other formats still use the byte scan", () => {
-  const [s] = one(new Uint8Array(A("GIF89a....Iptc4xmpExt:DigitalSourceType " + URI + "trainedAlgorithmicMedia")))
-  assert.equal(s.score, 0.98)
+test("other formats: a label counts, a mention of the marker does not", async () => {
+  const m = URI + "trainedAlgorithmicMedia"
+  const verdict = async (s) => (await detect(new Uint8Array(A(s)))).verdict
+  for (const head of ["RIFF....WEBP", "RIFF....WAVE", "ID3.........", "....ftypisom", "....ftypM4A "]) {
+    assert.equal(await verdict(head + xmpAttr(m)), "ai", head)
+    assert.equal(await verdict(head + manifest(m)), "ai", head)
+    assert.equal(await verdict(`${head}comment=this is not ${m}`), "unknown", head)
+    assert.equal(await verdict(`${head}${manifest(URI + "digitalCapture")} title: not ${m}`), "unknown", head)
+  }
+  // a PNG with a damaged signature is searched like these
+  assert.equal(await verdict("\x89PNG\n\x1a\n....." + `tEXt not ${m}`), "unknown")
+})
+
+test("GIF: a manifest label is read wherever the 255-byte blocks cut it", () => {
+  for (let pad = 0; pad < 256; pad++) {
+    const data = "-".repeat(pad) + manifest(URI + "trainedAlgorithmicMedia")
+    const blocks = data.match(/[^]{1,255}/g).map((b) => String.fromCharCode(b.length) + b).join("")
+    const [s] = one(new Uint8Array(A("GIF89a....\x21\xff\x0bC2PA_GIF\x01\0\0" + blocks + "\0;")))
+    assert.equal(s?.score, 0.98, `pad ${pad}`)
+  }
 })
 
 test("C2PA manifest: a value whose CBOR length byte is 0x80-0x9F is read", () => {

@@ -16,7 +16,7 @@ function bytesToString(b: Uint8Array): string {
 
 function scannable(bytes: Uint8Array): string {
   if (bytes.length <= WINDOW * 2) return bytesToString(bytes)
-  return bytesToString(bytes.subarray(0, WINDOW)) + bytesToString(bytes.subarray(bytes.length - WINDOW))
+  return bytesToString(bytes.subarray(0, WINDOW)) + "\0" + bytesToString(bytes.subarray(bytes.length - WINDOW))
 }
 
 interface Found {
@@ -112,6 +112,24 @@ function parse(bytes: Uint8Array): Found | undefined {
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return parseJpeg(bytes)
 }
 
+// GIF cuts the manifest into blocks of up to 255 bytes. Their length bytes land inside labels, so join the blocks first.
+function gifManifest(gif: string): string {
+  const start = gif.indexOf("C2PA_GIF")
+  let out = ""
+  if (start === -1) return out
+  for (let p = start + 11, n; (n = gif.charCodeAt(p)) > 0; p += n + 1) out += gif.slice(p + 1, p + 1 + n)
+  return out
+}
+
+// shortcut: other containers are not walked, the same label fields are matched anywhere in the bytes.
+function parseRaw(text: string): Found {
+  const out: Found = { labels: [], manifest: false }
+  fromXmp(text, out)
+  const jumbf = text.startsWith("GIF8") ? gifManifest(text) : text
+  if (jumbf.includes("c2pa") && jumbf.includes("jumb")) fromManifest(jumbf, out)
+  return out
+}
+
 const isMarker = (value: string, marker: string) => value === marker || value.endsWith("/" + marker)
 
 function signal(kind: Exclude<Kind, "text">, score: number, weight: number, evidence: string, validated?: boolean): Signal[] {
@@ -119,25 +137,11 @@ function signal(kind: Exclude<Kind, "text">, score: number, weight: number, evid
 }
 
 export function scanProvenance(kind: Exclude<Kind, "text">, bytes: Uint8Array): Signal[] {
-  // PNG and JPEG are read field by field. A label only counts in XMP DigitalSourceType or a C2PA manifest,
-  // not anywhere in the bytes. Other formats fall back to searching the raw bytes.
-  const found = kind === "image" ? parse(bytes) : undefined
-  if (found) {
-    for (const [marker, score] of MARKERS) {
-      const hit = found.labels.find((l) => isMarker(l.value, marker))
-      if (hit) return signal(kind, score, 10, `digital source type "${marker}" in ${hit.where}`, true)
-    }
-    return found.manifest ? signal(kind, 0.5, 0, "C2PA manifest present, no AI source type assertion found") : []
-  }
-
-  const text = scannable(bytes)
-  const hasManifest = text.includes("c2pa") && text.includes("jumb")
-
+  // A label only counts in XMP DigitalSourceType or a C2PA manifest. A file that just mentions the marker is not AI.
+  const found = (kind === "image" ? parse(bytes) : undefined) ?? parseRaw(scannable(bytes))
   for (const [marker, score] of MARKERS) {
-    if (text.includes(marker)) {
-      return signal(kind, score, 10, `digital source type "${marker}"${hasManifest ? " in C2PA manifest" : " in embedded metadata"}`, true)
-    }
+    const hit = found.labels.find((l) => isMarker(l.value, marker))
+    if (hit) return signal(kind, score, 10, `digital source type "${marker}" in ${hit.where}`, true)
   }
-
-  return hasManifest ? signal(kind, 0.5, 0, "C2PA manifest present, no AI source type assertion found") : []
+  return found.manifest ? signal(kind, 0.5, 0, "C2PA manifest present, no AI source type assertion found") : []
 }

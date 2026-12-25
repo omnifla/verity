@@ -1,8 +1,26 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { detect } from "../dist/index.js"
+import { mkdtempSync, openSync, writeSync, ftruncateSync, closeSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { detect, detectFile } from "../dist/index.js"
 
 const kind = async (s) => (await detect(new Uint8Array(Buffer.from(s, "latin1")))).kind
+
+test("detectFile reads a small file, and the ends of one over 2 GiB", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "verity-"))
+  const path = join(dir, "clip.mp4")
+  try {
+    const fd = openSync(path, "w")
+    writeSync(fd, '\0\0\0\x1cftypisom <a:b xmp:DigitalSourceType="trainedAlgorithmicMedia"/>')
+    assert.equal((await detectFile(path)).verdict, "ai")
+    ftruncateSync(fd, 2 ** 31 + 10) // only reserves the space, nothing is written
+    closeSync(fd)
+    assert.equal((await detectFile(path)).verdict, "ai")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test("QuickTime files without an ftyp are video, text with the same letters is not", async () => {
   for (const atom of ["moov", "mdat", "wide", "free", "skip"]) assert.equal(await kind(`\0\0\0\x08${atom}\0\0\0\0`), "video", atom)

@@ -1,4 +1,5 @@
 import { combine } from "./combine";
+import { WINDOW } from "./provenance";
 import { sniff } from "./sniff";
 import { detectText, detectSynthid, type SynthIDConfig } from "./text";
 import { detectImage, detectImageModel, type ImageModel, type ImageModelOptions } from "./image";
@@ -22,11 +23,26 @@ export interface DetectOptions {
 const MAX_URL_BYTES = 256 * 1024 * 1024;
 const URL_TIMEOUT_MS = 60_000;
 
+async function readMedia(path: string): Promise<Uint8Array> {
+  const { open } = await import("node:fs/promises");
+  const file = await open(path);
+  try {
+    const { size } = await file.stat();
+    if (size < 2 ** 31) return await file.readFile();
+    // Node can't read 2 GiB at once. Only the first and last WINDOW are searched, so read those, with a gap between them.
+    const bytes = new Uint8Array(WINDOW * 2 + 1);
+    await file.read(bytes, 0, WINDOW, 0);
+    await file.read(bytes, WINDOW + 1, WINDOW, size - WINDOW);
+    return bytes;
+  } finally {
+    await file.close();
+  }
+}
+
 async function load(url: URL): Promise<Uint8Array> {
   if (url.protocol === "file:") {
-    const { readFile } = await import("node:fs/promises");
     const { fileURLToPath } = await import("node:url");
-    return readFile(fileURLToPath(url));
+    return readMedia(fileURLToPath(url));
   }
   return download(url.href, MAX_URL_BYTES, URL_TIMEOUT_MS);
 }
@@ -68,6 +84,5 @@ export async function detectFile(
   path: string,
   options: DetectOptions = {},
 ): Promise<Result> {
-  const { readFile } = await import("node:fs/promises");
-  return detect(await readFile(path), options);
+  return detect(await readMedia(path), options);
 }

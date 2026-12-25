@@ -1,6 +1,6 @@
 import type { Kind, Signal } from "./types"
 
-const WINDOW = 8 * 1024 * 1024
+export const WINDOW = 8 * 1024 * 1024
 
 const MARKERS: [string, number][] = [
   ["trainedAlgorithmicMedia", 0.98],

@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { open } from "node:fs/promises"
 import { mkdtempSync, openSync, writeSync, ftruncateSync, closeSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -10,15 +11,38 @@ const kind = async (s) => (await detect(new Uint8Array(Buffer.from(s, "latin1"))
 test("detectFile reads a small file, and the ends of one over 2 GiB", async () => {
   const dir = mkdtempSync(join(tmpdir(), "verity-"))
   const path = join(dir, "clip.mp4")
+  const fd = openSync(path, "w")
   try {
-    const fd = openSync(path, "w")
     writeSync(fd, '\0\0\0\x1cftypisom <a:b xmp:DigitalSourceType="trainedAlgorithmicMedia"/>')
     assert.equal((await detectFile(path)).verdict, "ai")
     ftruncateSync(fd, 2 ** 31 + 10) // only reserves the space, nothing is written
-    closeSync(fd)
     assert.equal((await detectFile(path)).verdict, "ai")
   } finally {
+    closeSync(fd)
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a label at the end of a file over 2 GiB is found, even when reads come back short", async (t) => {
+  const size = 2 ** 31 + 10
+  const label = Buffer.from('<a:b xmp:DigitalSourceType="trainedAlgorithmicMedia"/>')
+  let head
+  // a simulated file: writing a real one this big is slow
+  const handle = await open(new URL(import.meta.url))
+  const proto = Object.getPrototypeOf(handle)
+  await handle.close()
+  t.mock.method(proto, "stat", async () => ({ size }))
+  t.mock.method(proto, "read", async (buffer, offset, length, position) => {
+    const bytesRead = Math.min(length, 1 << 20, size - position)
+    const out = buffer.subarray(offset, offset + bytesRead)
+    for (const [data, at] of [[head, 0], [label, size - label.length]])
+      for (let i = 0; i < data.length; i++) if (at + i >= position && at + i < position + bytesRead) out[at + i - position] = data[i]
+    return { bytesRead, buffer }
+  })
+  const heads = { mp4: "\0\0\0\x1cftypisom", png: "\x89PNG\r\n\x1a\n\x7f\0\0\0IDAT" }
+  for (const [name, bytes] of Object.entries(heads)) {
+    head = Buffer.from(bytes, "latin1")
+    assert.equal((await detectFile(new URL(import.meta.url))).verdict, "ai", name)
   }
 })
 

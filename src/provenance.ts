@@ -2,6 +2,9 @@ import type { Kind, Signal } from "./types"
 
 export const WINDOW = 8 * 1024 * 1024
 
+/** Buffers that hold only the first and last WINDOW of a file, so chunk lengths can't be followed across them. */
+export const windowed = new WeakSet<Uint8Array>()
+
 // Most metadata to turn into a string. Real manifests are far smaller, and V8 throws at about 512 MiB.
 const MAX_METADATA = WINDOW * 2
 
@@ -110,7 +113,7 @@ function parseJpeg(b: Uint8Array): Found {
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 function parse(bytes: Uint8Array): Found | undefined {
-  if (PNG_MAGIC.every((v, i) => bytes[i] === v)) return parsePng(bytes)
+  if (PNG_MAGIC.every((v, i) => bytes[i] === v)) return windowed.has(bytes) ? undefined : parsePng(bytes)
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return parseJpeg(bytes)
 }
 

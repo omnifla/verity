@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { detectImage } from "../dist/image.js"
+import { detectImage as one } from "../dist/image.js"
 import { detect } from "../dist/index.js"
 
 const A = (s) => Buffer.from(s, "latin1")
@@ -41,8 +41,6 @@ const manifest = (value) => `\0\0\0\x20jumbc2pa\0\0\0\x20jumdc2ma${value ? cbor(
 const XMP_NS = "http://ns.adobe.com/xap/1.0/\0"
 const jumbf = (m) => "JP\0\x01\0\0\0\x01" + m
 
-const one = (bytes) => detectImage(bytes)
-
 test("PNG: XMP DigitalSourceType in attribute, element and resource form", () => {
   for (const x of [xmpAttr(URI + "trainedAlgorithmicMedia"), xmpElem(URI + "trainedAlgorithmicMedia"), xmpRes(URI + "trainedAlgorithmicMedia")]) {
     const [s] = one(png(["IHDR", "x"], itxt(x), ["IDAT", "y"]))
@@ -78,13 +76,12 @@ test("PNG: the marker outside its field does not count", () => {
   assert.deepEqual(one(png(["IDAT", m])), [])
   assert.deepEqual(one(png(itxt(`<dc:description>mentions ${m} in prose</dc:description>`))), [])
   assert.deepEqual(one(png(itxt(xmpAttr(m), "\x01"))), []) // compressed XMP is skipped
-  assert.deepEqual(one(png(itxt(xmpAttr("notAlgorithmicMediaAtAll")))), [])
+  assert.deepEqual(one(png(itxt(xmpAttr(URI + "nottrainedAlgorithmicMedia")))), [])
 })
 
 test("PNG: a truncated file does not throw", () => {
   const full = png(itxt(xmpAttr(URI + "trainedAlgorithmicMedia")))
-  assert.doesNotThrow(() => one(full.subarray(0, full.length - 30)))
-  assert.doesNotThrow(() => one(full.subarray(0, 12)))
+  for (let n = 0; n < full.length; n++) assert.doesNotThrow(() => one(full.subarray(0, n)), `cut at ${n}`)
 })
 
 test("XMP built to make the parser backtrack is read quickly", () => {

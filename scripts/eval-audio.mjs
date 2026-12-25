@@ -4,7 +4,7 @@
 //   node scripts/eval-audio.mjs [--quick] [--model small|base|both] [--dir <cache>] [--real <dir> --fake <dir>]
 // --real/--fake add your own clips as a third suite called "own".
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fetchModel } from "../dist/image.js"
@@ -118,7 +118,6 @@ const ffmpeg = (input, opts, data) => {
   if (r.status !== 0) throw new Error(`ffmpeg failed: ${r.stderr}`)
   return r.stdout
 }
-const ff = (path, opts) => ffmpeg(path, opts)
 const ffPipe = (data, opts) => ffmpeg("pipe:0", opts, data)
 const PCM = ["-ac", "1", "-ar", String(SR), "-f", "f32le"]
 
@@ -126,9 +125,9 @@ const PCM = ["-ac", "1", "-ar", String(SR), "-f", "f32le"]
 // the narrowband telephone channel; compressed is a 32 kbps mono MP3, like a voice message or a small web upload.
 // shortcut: these are proxies, not real VoIP codecs (Opus, AMR); add those if the proxies look promising.
 const CONDITIONS = {
-  clean: (path) => ff(path, PCM),
-  phone: (path) => ffPipe(ff(path, ["-ac", "1", "-ar", "8000", "-c:a", "pcm_mulaw", "-f", "wav"]), PCM),
-  compressed: (path) => ffPipe(ff(path, ["-ac", "1", "-ar", String(SR), "-c:a", "libmp3lame", "-b:a", "32k", "-f", "mp3"]), PCM),
+  clean: (path) => ffmpeg(path, PCM),
+  phone: (path) => ffPipe(ffmpeg(path, ["-ac", "1", "-ar", "8000", "-c:a", "pcm_mulaw", "-f", "wav"]), PCM),
+  compressed: (path) => ffPipe(ffmpeg(path, ["-ac", "1", "-ar", String(SR), "-c:a", "libmp3lame", "-b:a", "32k", "-f", "mp3"]), PCM),
 }
 
 function window(buf) {
@@ -156,7 +155,7 @@ function metrics(rows) {
   out.auc = (wins / (fake.length * real.length)).toFixed(3)
   // the cut-off that passes 99% of real clips, picked on this same data, so it flatters the model
   const sorted = [...real].sort((a, b) => a - b)
-  const cut = sorted[Math.min(sorted.length - 1, Math.ceil(0.99 * sorted.length) - 1)]
+  const cut = sorted[Math.ceil(0.99 * sorted.length) - 1]
   out.t1fpr = `${((100 * fake.filter((p) => p > cut).length) / fake.length).toFixed(0)}`
   // equal error rate: sweep every score as a cut-off, keep the one where the two error rates are closest
   let best = { gap: 2, eer: 1 }

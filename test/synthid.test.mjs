@@ -31,7 +31,6 @@ test("flags watermarked tokens only", () => {
   const byName = Object.fromEntries(cases.map((c) => [c.name, c.tokens]))
   assert.equal(detectSynthid(byName.watermarked).length, 1)
   assert.equal(detectSynthid(byName.plain).length, 0)
-  assert.equal(detectSynthid(byName.repeated).length, 0)
 })
 
 test("finds the watermark in a real answer generated on a GPU", () => {

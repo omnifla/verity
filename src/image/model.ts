@@ -123,7 +123,7 @@ export async function download(
   }
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for await (const chunk of (res.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+  for await (const chunk of res.body ?? []) {
     total += chunk.length;
     if (total > maxBytes) throw tooBig();
     chunks.push(chunk);
@@ -187,10 +187,7 @@ async function ensure(
   const { mkdir, readFile, rename, rm, writeFile } =
     await import("node:fs/promises");
 
-  const cached = await readFile(path).then(
-    (b) => new Uint8Array(b),
-    () => undefined,
-  );
+  const cached = await readFile(path).catch(() => undefined);
   if (cached && (verified.has(path) || hashOk(cached, model))) {
     verified.add(path);
     return path;

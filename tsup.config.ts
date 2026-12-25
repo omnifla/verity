@@ -12,6 +12,5 @@ export default defineConfig({
   dts: true,
   clean: true,
   splitting: true,
-  cjsInterop: true,
   target: "node18"
 })

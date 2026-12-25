@@ -9,12 +9,19 @@ import verity from "../dist/index.js"
 import { detectImageModel, fetchModel, resolveModel, defaultImageModel } from "../dist/image.js"
 
 const body = Buffer.from("not really onnx")
+const routes = { "/m.onnx": body, "/bad/verity.json": '{"size":"x"}' }
 let hits = 0
-const server = createServer((_, res) => (hits++, res.end(body)))
+const server = createServer((req, res) => {
+  hits++
+  if (req.url === "/big") return res.writeHead(200, { "content-length": String(2 ** 31) }).flushHeaders()
+  const data = routes[req.url.split("?")[0]]
+  res.writeHead(data ? 200 : 404).end(data)
+})
 await new Promise((r) => server.listen(0, r))
-const url = `http://127.0.0.1:${server.address().port}/m.onnx`
+const base = `http://127.0.0.1:${server.address().port}`
+const url = `${base}/m.onnx`
 const model = { ...defaultImageModel, name: "fake", url, sha256: createHash("sha256").update(body).digest("hex") }
-test.after(() => server.close())
+test.after(() => (server.closeAllConnections(), server.close()))
 
 test("fetchModel downloads once, then serves from the cache", async () => {
   const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
@@ -43,25 +50,13 @@ test("verity.new() runs the model only once model is set", async () => {
 })
 
 test("a model id resolves through verity.json, with url relative to it", async () => {
-  const cfg = { size: 224, resize: 256, mean: [0, 0, 0], std: [1, 1, 1], bias: 0, threshold: 0.5 }
-  const repo = createServer((req, res) => {
-    if (req.url === "/ok/verity.json") return res.end(JSON.stringify(cfg))
-    if (req.url === "/bad/verity.json") return res.end(JSON.stringify({ size: "x" }))
-    res.statusCode = 404
-    res.end()
-  })
-  await new Promise((r) => repo.listen(0, r))
-  const base = `http://127.0.0.1:${repo.address().port}`
-  try {
-    const m = await resolveModel(`${base}/ok`)
-    assert.equal(m.url, `${base}/ok/model.onnx`)
-    assert.equal(m.size, 224)
-    await assert.rejects(resolveModel(`${base}/bad`), /invalid image model/)
-    await assert.rejects(resolveModel(`${base}/none`), /404/)
-    await assert.rejects(resolveModel("not-a-repo-id"), /owner\/repo/)
-  } finally {
-    repo.close()
-  }
+  routes["/ok/verity.json"] = JSON.stringify({ size: 224, resize: 256, mean: [0, 0, 0], std: [1, 1, 1], bias: 0, threshold: 0.5 })
+  const m = await resolveModel(`${base}/ok`)
+  assert.equal(m.url, `${base}/ok/model.onnx`)
+  assert.equal(m.size, 224)
+  await assert.rejects(resolveModel(`${base}/bad`), /invalid image model/)
+  await assert.rejects(resolveModel(`${base}/none`), /404/)
+  await assert.rejects(resolveModel("not-a-repo-id"), /owner\/repo/)
 })
 
 test("a cached file that fails its sha256 is downloaded again", async () => {
@@ -81,18 +76,8 @@ test("concurrent fetchModel calls share one download", async () => {
 })
 
 test("a download that announces more than the size limit is refused", async () => {
-  const big = createServer((_, res) => {
-    res.writeHead(200, { "content-length": String(2 ** 31) })
-    res.flushHeaders()
-  })
-  await new Promise((r) => big.listen(0, r))
-  try {
-    const m = { ...model, name: "big", url: `http://127.0.0.1:${big.address().port}/m.onnx` }
-    await assert.rejects(fetchModel(m, { cacheDir: mkdtempSync(join(tmpdir(), "verity-")) }), /larger than/)
-  } finally {
-    big.closeAllConnections()
-    big.close()
-  }
+  const m = { ...model, name: "big", url: `${base}/big` }
+  await assert.rejects(fetchModel(m, { cacheDir: mkdtempSync(join(tmpdir(), "verity-")) }), /larger than/)
 })
 
 test("model configs with unusable numbers are rejected", async () => {
@@ -110,27 +95,21 @@ test("a very thin image is not scaled up into a huge one", { skip: !runtimes && 
   const value = (name, dims) => [...f(1, name), ...f(2, f(1, [...f(1, 1), ...f(2, dims.flatMap((d) => f(1, f(1, d))))]))]
   const node = [...f(1, "x"), ...f(2, "y"), ...f(4, "ReduceMean")]
   const graph = [...f(1, node), ...f(2, "g"), ...f(11, value("x", [1, 3, 4, 4])), ...f(12, value("y", [1, 1, 1, 1]))]
-  const onnx = Buffer.from([...f(1, 7), ...f(7, graph), ...f(8, f(2, 13))])
+  routes["/tiny.onnx"] = Buffer.from([...f(1, 7), ...f(7, graph), ...f(8, f(2, 13))])
 
-  const host = createServer((_, res) => res.end(onnx))
-  await new Promise((r) => host.listen(0, r))
-  try {
-    const tiny = { ...defaultImageModel, name: "tiny", url: `http://127.0.0.1:${host.address().port}/m.onnx`, sha256: undefined, size: 4, resize: 440 }
-    const sharp = runtimes[0].default
-    const png = (width, height) => sharp({ create: { width, height, channels: 3, background: "#777" } }).png().toBuffer()
-    const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
-    await detectImageModel(await png(8, 8), tiny, { cacheDir }) // load the runtimes before measuring
-    // EXIF orientation 6 swaps width and height, so the crop must use the rotated size
-    const rotated = await sharp(await png(2000, 3)).jpeg().withMetadata({ orientation: 6 }).toBuffer()
-    const cases = { "2000x1": await png(2000, 1), "1x2000": await png(1, 2000), "100000x1": await png(100000, 1), "1x100000": await png(1, 100000), rotated }
-    for (const [name, bytes] of Object.entries(cases)) {
-      const before = process.resourceUsage().maxRSS // KiB
-      const [signal] = await detectImageModel(bytes, tiny, { cacheDir })
-      assert.ok(signal.score >= 0 && signal.score <= 1)
-      assert.ok(process.resourceUsage().maxRSS - before < 256 * 1024, `${name} used over 256 MB`)
-    }
-  } finally {
-    host.close()
+  const tiny = { ...defaultImageModel, name: "tiny", url: `${base}/tiny.onnx`, sha256: undefined, size: 4, resize: 440 }
+  const sharp = runtimes[0].default
+  const png = (width, height) => sharp({ create: { width, height, channels: 3, background: "#777" } }).png().toBuffer()
+  const cacheDir = mkdtempSync(join(tmpdir(), "verity-"))
+  await detectImageModel(await png(8, 8), tiny, { cacheDir }) // load the runtimes before measuring
+  // EXIF orientation 6 swaps width and height, so the crop must use the rotated size
+  const rotated = await sharp(await png(2000, 3)).jpeg().withMetadata({ orientation: 6 }).toBuffer()
+  const cases = { "2000x1": await png(2000, 1), "1x2000": await png(1, 2000), "100000x1": await png(100000, 1), "1x100000": await png(1, 100000), rotated }
+  for (const [name, bytes] of Object.entries(cases)) {
+    const before = process.resourceUsage().maxRSS // KiB
+    const [signal] = await detectImageModel(bytes, tiny, { cacheDir })
+    assert.ok(signal.score >= 0 && signal.score <= 1)
+    assert.ok(process.resourceUsage().maxRSS - before < 256 * 1024, `${name} used over 256 MB`)
   }
 })
 

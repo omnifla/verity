@@ -7,25 +7,23 @@ const MARKERS: [string, number][] = [
   ["compositeWithTrainedAlgorithmicMedia", 0.9]
 ]
 
+// One char per byte, so string offsets are byte offsets and ASCII markers match as-is.
 // Not TextDecoder("latin1"): that is windows-1252 and remaps bytes 0x80-0x9F, which breaks CBOR lengths.
-function bytesToString(b: Uint8Array): string {
+function latin1(b: Uint8Array, start = 0, end = b.length): string {
   let s = ""
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000))
+  for (let i = start; i < end; i += 0x8000) s += String.fromCharCode(...b.subarray(i, Math.min(i + 0x8000, end)))
   return s
 }
 
 function scannable(bytes: Uint8Array): string {
-  if (bytes.length <= WINDOW * 2) return bytesToString(bytes)
-  return bytesToString(bytes.subarray(0, WINDOW)) + "\0" + bytesToString(bytes.subarray(bytes.length - WINDOW))
+  if (bytes.length <= WINDOW * 2) return latin1(bytes)
+  return latin1(bytes, 0, WINDOW) + "\0" + latin1(bytes, bytes.length - WINDOW)
 }
 
 interface Found {
   labels: { value: string; where: string }[]
   manifest: boolean
 }
-
-// One char per byte, so string offsets are byte offsets and ASCII markers match as-is.
-const latin1 = (b: Uint8Array, start: number, end: number) => bytesToString(b.subarray(start, end))
 
 // shortcut: regexes over the XMP packet, not an XML parser; fine for the three shapes tools write, upgrade if one is missed.
 // Every repeat is bounded by "<", a quote or a fixed start, so hostile input can't make it quadratic. Keep it that way.
@@ -132,16 +130,12 @@ function parseRaw(text: string): Found {
 
 const isMarker = (value: string, marker: string) => value === marker || value.endsWith("/" + marker)
 
-function signal(kind: Exclude<Kind, "text">, score: number, weight: number, evidence: string, validated?: boolean): Signal[] {
-  return [{ detector: "provenance", kind, score, weight, evidence, ...(validated && { validated }) }]
-}
-
 export function scanProvenance(kind: Exclude<Kind, "text">, bytes: Uint8Array): Signal[] {
   // A label only counts in XMP DigitalSourceType or a C2PA manifest. A file that just mentions the marker is not AI.
   const found = (kind === "image" ? parse(bytes) : undefined) ?? parseRaw(scannable(bytes))
   for (const [marker, score] of MARKERS) {
     const hit = found.labels.find((l) => isMarker(l.value, marker))
-    if (hit) return signal(kind, score, 10, `digital source type "${marker}" in ${hit.where}`, true)
+    if (hit) return [{ detector: "provenance", kind, score, weight: 10, evidence: `digital source type "${marker}" in ${hit.where}`, validated: true }]
   }
-  return found.manifest ? signal(kind, 0.5, 0, "C2PA manifest present, no AI source type assertion found") : []
+  return found.manifest ? [{ detector: "provenance", kind, score: 0.5, weight: 0, evidence: "C2PA manifest present, no AI source type assertion found" }] : []
 }

@@ -17,7 +17,6 @@ function create(defaults: VerityOptions = {}) {
     };
   };
   const self = {
-    /** Set to an ImageModel (or true) to classify images with ONNX. */
     model: defaults.model,
     detect: (input: Parameters<typeof detect>[0], extra: DetectOptions = {}) => detect(input, options(extra)),
     detectFile: (path: string, extra: DetectOptions = {}) => detectFile(path, options(extra)),

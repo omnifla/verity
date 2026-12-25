@@ -151,6 +151,9 @@ async function defaultCacheDir(): Promise<string> {
   return join(env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "verity");
 }
 
+// Includes the hash, so a load without a sha256 never vouches for one that has it.
+const cacheKey = (path: string, model: ImageModel) =>
+  `${path}:${model.sha256?.toLowerCase() ?? ""}`;
 const verified = new Set<string>();
 const inflight = new Map<string, Promise<string>>();
 
@@ -166,10 +169,11 @@ export async function fetchModel(
   const path = join(dir, `${model.name.replace(/[^\w.-]/g, "_")}-${key}.onnx`);
 
   // no await between get and set, so concurrent callers share one download
-  let pending = inflight.get(path);
+  const id = cacheKey(path, model);
+  let pending = inflight.get(id);
   if (!pending) {
-    pending = ensure(model, dir, path).finally(() => inflight.delete(path));
-    inflight.set(path, pending);
+    pending = ensure(model, dir, path).finally(() => inflight.delete(id));
+    inflight.set(id, pending);
   }
   return pending;
 }
@@ -187,9 +191,10 @@ async function ensure(
   const { mkdir, readFile, rename, rm, writeFile } =
     await import("node:fs/promises");
 
+  const id = cacheKey(path, model);
   const cached = await readFile(path).catch(() => undefined);
-  if (cached && (verified.has(path) || hashOk(cached, model))) {
-    verified.add(path);
+  if (cached && (verified.has(id) || hashOk(cached, model))) {
+    verified.add(id);
     return path;
   }
   if (cached) await rm(path, { force: true }); // corrupt or tampered, download it again
@@ -209,7 +214,7 @@ async function ensure(
     await rm(tmp, { force: true });
     throw err;
   }
-  verified.add(path);
+  verified.add(id);
   return path;
 }
 
@@ -236,11 +241,12 @@ export async function detectImageModel(
   const ort = await optional("onnxruntime-node", "runs the model");
 
   const path = await fetchModel(model, options);
-  let session = sessions.get(path);
+  const id = cacheKey(path, model);
+  let session = sessions.get(id);
   if (!session) {
     const created: Promise<any> = ort.InferenceSession.create(path);
-    created.catch(() => sessions.delete(path));
-    sessions.set(path, (session = created));
+    created.catch(() => sessions.delete(id));
+    sessions.set(id, (session = created));
   }
   const s = await session;
 
